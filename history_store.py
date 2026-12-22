@@ -1,0 +1,150 @@
+"""Crash-safe persistent download queue and history stored in history.json."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from settings import APP_DIR
+
+HISTORY_PATH = APP_DIR / "history.json"
+
+
+@dataclass
+class DownloadItem:
+    url: str
+    title: str = "Fetching info..."
+    video_id: str = ""
+    extractor: str = ""
+    channel: str = ""
+    duration: int = 0
+    thumbnail_url: str = ""
+    thumbnail_path: str = ""
+    mode: str = "video"  # "video" | "audio"
+    format: str = "mp4"
+    quality: str = "1080p"
+    save_dir: str = ""
+    is_playlist: bool = False
+    playlist_items: str = ""  # Optional 1-based selection e.g. "1,3,5-10"
+    skip_existing: bool = True
+    force_overwrite: bool = False
+    subtitles: bool = False
+    subtitle_langs: str = "en"
+    subtitle_mode: str = "none"  # "none" | "soft" | "hard" | "separate"
+    subtitle_source: str = "video"  # "video" | "local"
+    subtitle_file: str = ""
+    subtitle_font_size: str = "medium"
+    clip_start: str = ""
+    clip_end: str = ""
+    embed_thumbnail: bool = False
+    status: str = "queued"  # queued | downloading | paused | completed | failed
+    progress: float = 0.0
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    speed_bps: float = 0.0
+    eta: int | None = None
+    playlist_index: int = 0
+    playlist_count: int = 0
+    skipped_count: int = 0
+    output_path: str = ""
+    error_message: str = ""
+    status_detail: str = ""
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+    created_at: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DownloadItem:
+        valid = set(cls.__dataclass_fields__)
+        filtered = {k: v for k, v in data.items() if k in valid}
+        return cls(**filtered)
+
+
+class HistoryStore:
+    """Thread-safe atomic storage for download items so progress survives restarts."""
+
+    def __init__(self, path: Path = HISTORY_PATH) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._items: list[DownloadItem] = []
+        self.load()
+
+    def load(self) -> list[DownloadItem]:
+        with self._lock:
+            self._items = []
+            if not self.path.exists():
+                return []
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    for entry in raw:
+                        if isinstance(entry, dict) and entry.get("url"):
+                            item = DownloadItem.from_dict(entry)
+                            if item.status in ("downloading", "queued"):
+                                item.status = "paused"
+                                item.speed_bps = 0.0
+                                item.eta = None
+                                if not item.status_detail or item.status_detail.startswith("Downloading") or item.status_detail.startswith("Turbo"):
+                                    item.status_detail = "Paused — ready to resume"
+                            self._items.append(item)
+            except Exception:
+                self._items = []
+            return list(self._items)
+
+    def save(self) -> None:
+        with self._lock:
+            self._save_locked()
+
+    def _save_locked(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".json.tmp")
+        payload = [item.to_dict() for item in self._items]
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def all(self) -> list[DownloadItem]:
+        with self._lock:
+            return list(self._items)
+
+    def get(self, item_id: str) -> DownloadItem | None:
+        with self._lock:
+            for item in self._items:
+                if item.id == item_id:
+                    return item
+            return None
+
+    def add(self, item: DownloadItem) -> None:
+        with self._lock:
+            self._items.insert(0, item)
+            self._save_locked()
+
+    def remove(self, item_id: str) -> bool:
+        with self._lock:
+            before = len(self._items)
+            self._items = [it for it in self._items if it.id != item_id]
+            changed = len(self._items) != before
+            if changed:
+                self._save_locked()
+            return changed
+
+    def mark_active_as_paused(self) -> None:
+        """Called right before app exits so unfinished downloads resume cleanly next launch."""
+        with self._lock:
+            changed = False
+            for item in self._items:
+                if item.status in ("downloading", "queued"):
+                    item.status = "paused"
+                    item.speed_bps = 0.0
+                    item.eta = None
+                    item.status_detail = "Paused on close — ready to resume"
+                    changed = True
+            if changed:
+                self._save_locked()

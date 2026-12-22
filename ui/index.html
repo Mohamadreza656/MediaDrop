@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediaDrop</title>
+  <style>/*__STYLES__*/</style>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Toolbar -->
+    <header class="topbar">
+      <div class="filter-wrap">
+        <button class="btn filter-btn" id="filterBtn" type="button">
+          <span class="filter-left">
+            <span id="filterLabel">All downloads</span>
+            <span class="count-pill" id="filterCount">0</span>
+          </span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="dropdown-menu" id="filterMenu"></div>
+      </div>
+
+      <div class="search-wrap">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="searchInput" placeholder="Search downloads" data-i18n-ph="search_placeholder" autocomplete="off" />
+          <button class="search-clear" id="searchClear" type="button" title="Clear search">✕</button>
+          <span class="kbd" id="searchKbd">Ctrl+F</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="btn btn-ghost" id="clearDoneBtn" type="button" style="display:none;" data-i18n="clear_done">
+          Clear done
+        </button>
+
+        <button class="btn lang-btn" id="langBtn" type="button" title="Switch language (English / فارسی)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span id="langBtnText">فارسی</span>
+        </button>
+
+        <div class="status-pill" id="statusPill" title="Engine, Proxy & YouTube status">
+          <span class="dot dot-green" id="dotEngine"></span>
+          <span class="dot dot-orange" id="dotAuth"></span>
+          <span id="statusPillText">Ready</span>
+          <span class="proxy-tag" id="proxyBadge">VPN</span>
+        </div>
+
+        <button class="btn" id="openFolderBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span data-i18n="open_folder">Open folder</span>
+        </button>
+
+        <button class="btn btn-primary" id="newDownloadBtn" type="button" title="Ctrl+N">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span data-i18n="new_download">New download</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Resume Banner -->
+    <div class="resume-banner" id="resumeBanner">
+      <span id="resumeBannerText">Paused downloads ready to resume.</span>
+      <div class="resume-actions">
+        <button class="btn btn-primary btn-sm" id="resumeAllBtn" type="button" data-i18n="resume_all">▶ Resume all</button>
+        <button class="btn btn-ghost btn-sm" id="dismissBannerBtn" type="button">✕</button>
+      </div>
+    </div>
+
+    <!-- Main Download Queue / Minimalist Empty State -->
+    <main class="main-area" id="mainArea">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-title" id="emptyTitle">No downloads yet</div>
+        <div class="empty-sub" id="emptySub">Press Ctrl+V anywhere to paste a link, or click + New download.</div>
+        <button class="link-btn" id="resetFilterBtn" type="button" style="display:none;" data-i18n="show_all">Show all downloads</button>
+      </div>
+      <div class="download-list" id="downloadList"></div>
+    </main>
+
+    <!-- Bottom Status Bar -->
+    <footer class="bottombar">
+      <div class="bottom-left">
+        <span id="diskFreeText">-- GB free</span>
+        <span class="live-total-speed" id="totalSpeedText"></span>
+      </div>
+
+      <div class="bottom-right">
+        <label class="switch-label turbo-on" id="turboSwitchLabel" title="Aria2c Turbo Engine">
+          <span data-i18n="turbo_label">⚡ Turbo</span>
+          <input type="checkbox" id="turboModeToggle" checked hidden />
+          <span class="switch"></span>
+        </label>
+
+        <label class="switch-label" id="slowSwitchLabel">
+          <span data-i18n="slow_mode">Slow mode</span>
+          <input type="checkbox" id="slowModeToggle" hidden />
+          <span class="switch"></span>
+        </label>
+
+        <div class="segmented" dir="ltr">
+          <button class="seg-btn active" id="unitMbs" type="button">MB/s</button>
+          <button class="seg-btn" id="unitMbps" type="button">Mbps</button>
+        </div>
+
+        <button class="btn btn-icon theme-btn" id="themeBtn" type="button" title="Toggle Light / Dark theme"></button>
+
+        <button class="btn btn-icon" id="settingsBtn" type="button" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- New Download Modal -->
+  <div class="modal-backdrop" id="newModal">
+    <div class="modal" id="newModalCard">
+      <div class="modal-header">
+        <div class="modal-title" data-i18n="new_download">New download</div>
+        <button class="btn btn-icon btn-ghost" id="closeNewModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label class="field-label" data-i18n="media_link">Media or playlist link</label>
+          <div class="input-row">
+            <input type="text" class="text-input ltr-input" id="urlInput" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
+            <button class="btn" id="pasteUrlBtn" type="button" data-i18n="paste">Paste</button>
+            <button class="btn" id="fetchInfoBtn" type="button" data-i18n="preview">Preview</button>
+          </div>
+        </div>
+
+        <div class="preview-card" id="previewCard">
+          <div class="preview-thumb" id="previewThumb">▶</div>
+          <div class="preview-info">
+            <div class="preview-title" id="previewTitle">Paste a link to preview or start immediately</div>
+            <div class="preview-sub" id="previewMeta">Supports YouTube & 1,000+ sites</div>
+            <div style="display:flex;gap:6px;margin-top:5px;" id="previewActionsRow">
+              <button class="btn btn-primary btn-xs" id="inlineSigninBtn" type="button" style="display:none;" data-i18n="signin_yt">Sign in to YouTube</button>
+              <button class="btn btn-xs" id="switchPlaylistModeBtn" type="button" style="display:none;">Load full playlist</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Smart Duplicate Banner (ONLY shown when a single file is already downloaded!) -->
+        <div class="dup-banner" id="dupBanner">
+          <div class="dup-text">
+            <div class="dup-title" id="dupTitle">Already downloaded</div>
+            <div class="dup-sub" id="dupSub">This file already exists in your downloads folder.</div>
+          </div>
+          <div class="dup-actions">
+            <button class="btn btn-sm" id="dupOpenBtn" type="button" data-i18n="open_file">Open file</button>
+          </div>
+        </div>
+
+        <div class="segmented seg-large">
+          <button class="seg-btn active" id="modeVideoBtn" type="button" data-i18n="mode_video">Video</button>
+          <button class="seg-btn" id="modeAudioBtn" type="button" data-i18n="mode_audio">Audio only</button>
+          <button class="seg-btn" id="modeSubsBtn" type="button" data-i18n="mode_subs">Subtitles only</button>
+        </div>
+
+        <div class="grid-2" id="formatQualityGrid">
+          <div>
+            <label class="field-label" id="formatFieldLabel" data-i18n="format">Format</label>
+            <select class="select-input" id="formatSelect"></select>
+          </div>
+          <div id="qualityCol">
+            <div class="field-label-row">
+              <label class="field-label" data-i18n="quality" style="margin-bottom:0;">Quality</label>
+              <span class="size-badge" id="qualitySizeBadge" style="display:none;" dir="ltr"></span>
+            </div>
+            <select class="select-input" id="qualitySelect"></select>
+          </div>
+        </div>
+
+        <!-- Disk Space Warning Banner (ONLY shown when estimated size is close to or exceeds drive free space) -->
+        <div class="disk-warn-banner" id="diskWarnBanner">
+          <span class="disk-warn-icon">⚠️</span>
+          <span class="disk-warn-text" id="diskWarnText"></span>
+        </div>
+
+        <!-- Interactive Playlist Video Picker (placed BELOW Mode/Format/Quality so they stay immediately visible!) -->
+        <div class="pl-picker" id="playlistPicker">
+          <div class="pl-toolbar">
+            <div class="pl-stats">
+              <span id="plSelectedText">Selected: 0 / 0</span>
+              <span class="pill pill-amber" id="plSizeBadge" style="display:none;" dir="ltr"></span>
+              <span class="pill pill-green" id="plDupBadge" style="display:none;">0 downloaded</span>
+            </div>
+            <div class="pl-quick-btns">
+              <button class="btn btn-xs" id="plBtnAll" type="button" data-i18n="pl_all">All</button>
+              <button class="btn btn-xs" id="plBtnNone" type="button" data-i18n="pl_none">None</button>
+              <button class="btn btn-xs" id="plBtnInvert" type="button" data-i18n="pl_invert">Invert</button>
+              <button class="btn btn-xs" id="plBtnNew" type="button" style="display:none;" data-i18n="pl_only_new">Only new</button>
+            </div>
+          </div>
+          <div class="pl-filter-bar">
+            <input type="text" class="pl-mini-input" id="plSearchInput" data-i18n-ph="pl_search_ph" placeholder="Filter playlist titles... (Shift+Click for range)" style="flex:1;" />
+            <input type="text" class="pl-mini-input ltr-input" id="plRangeInput" data-i18n-ph="pl_range_ph" placeholder="Range: 1-10, 15" style="width:126px;" />
+            <button class="btn btn-xs" id="plApplyRangeBtn" type="button" data-i18n="apply">Apply</button>
+          </div>
+          <div class="pl-list" id="plList"></div>
+        </div>
+
+        <div class="checks-card" id="newChecksCard">
+          <label class="check-item" id="chkSubsWrap"><input type="checkbox" id="chkSubs" /><span data-i18n="add_subtitles">Add subtitles (Soft / Hard)</span></label>
+          <label class="check-item" id="chkClipWrap"><input type="checkbox" id="chkClip" /><span data-i18n="trim_clip">✂️ Trim / Clip</span></label>
+          <label class="check-item" id="chkThumbWrap"><input type="checkbox" id="chkThumb" /><span data-i18n="embed_cover">Embed cover art</span></label>
+          <label class="check-item" id="plSkipWrap" style="display:none;"><input type="checkbox" id="chkSkip" checked /><span data-i18n="skip_existing">Skip already downloaded</span></label>
+        </div>
+
+        <!-- Trim / Clip Time Range Panel -->
+        <div class="clip-panel" id="newClipPanel">
+          <div class="clip-grid">
+            <div>
+              <label class="field-label" data-i18n="clip_start">Start time</label>
+              <input type="text" class="text-input ltr-input" id="clipStartInput" placeholder="00:00" autocomplete="off" />
+            </div>
+            <div>
+              <label class="field-label" data-i18n="clip_end">End time</label>
+              <input type="text" class="text-input ltr-input" id="clipEndInput" placeholder="05:00" autocomplete="off" />
+            </div>
+          </div>
+          <div class="clip-meta-row">
+            <span class="hint-text" data-i18n="clip_hint">Format: MM:SS or HH:MM:SS — downloads only this exact segment.</span>
+            <span class="pill pill-amber" id="clipSummaryBadge" style="display:none;" dir="ltr"></span>
+          </div>
+        </div>
+
+        <!-- Subtitle Options Panel -->
+        <div class="sub-panel" id="newSubPanel">
+          <div class="sub-row" id="newSubModeRow">
+            <span class="sub-label" data-i18n="attach_style">Attach style</span>
+            <div class="segmented" id="newSubModeSeg">
+              <button class="seg-btn active" data-val="soft" type="button" data-i18n="soft_sub">Soft-sub</button>
+              <button class="seg-btn" data-val="hard" type="button" data-i18n="hard_sub">Hard-sub</button>
+              <button class="seg-btn" data-val="separate" type="button" data-i18n="srt_file">.srt file</button>
+            </div>
+          </div>
+
+          <div class="sub-row" id="newSubSourceRow">
+            <span class="sub-label" data-i18n="source">Source</span>
+            <div class="segmented" id="newSubSourceSeg">
+              <button class="seg-btn active" data-val="video" type="button" data-i18n="from_video">From video</button>
+              <button class="seg-btn" data-val="local" type="button" data-i18n="from_computer">From computer</button>
+            </div>
+          </div>
+
+          <!-- Source: From Video -->
+          <div id="newSubVideoBox" class="sub-source-box">
+            <div class="sub-picker-header">
+              <input type="text" class="pl-mini-input" id="newSubSearchInput" data-i18n-ph="sub_search_ph" placeholder="Search language (e.g. Persian, fa, English)..." style="flex:1;" />
+              <span class="hint-text" id="newSubCountHint"></span>
+            </div>
+            <div class="sub-chips" id="newSubChips"></div>
+            <div class="input-row" id="newSubManualLangRow" style="display:none;">
+              <input type="text" class="pl-mini-input ltr-input" id="newSubManualLangInput" data-i18n-ph="sub_codes_ph" placeholder="Language codes e.g. fa,en" style="flex:1;" />
+            </div>
+          </div>
+
+          <!-- Source: From Computer -->
+          <div id="newSubLocalBox" class="sub-source-box" style="display:none;">
+            <div class="input-row">
+              <input type="text" class="text-input ltr-input" id="newSubFileInput" data-i18n-ph="sub_file_ph" placeholder="Choose a .srt, .ass, or .vtt subtitle file..." readonly />
+              <button class="btn" id="newSubBrowseBtn" type="button" data-i18n="browse">Browse</button>
+            </div>
+          </div>
+
+          <!-- Hard-sub Font Size -->
+          <div class="sub-row" id="newSubFontRow" style="display:none;">
+            <span class="sub-label" data-i18n="burn_text_size">Burn text size</span>
+            <div class="segmented" id="newSubFontSeg">
+              <button class="seg-btn" data-val="small" type="button" data-i18n="size_small">Small</button>
+              <button class="seg-btn active" data-val="medium" type="button" data-i18n="size_medium">Medium</button>
+              <button class="seg-btn" data-val="large" type="button" data-i18n="size_large">Large</button>
+            </div>
+          </div>
+
+          <div class="hint-text" id="newSubHint"></div>
+        </div>
+
+        <div>
+          <label class="field-label" data-i18n="save_to_folder">Save to folder</label>
+          <div class="input-row">
+            <input type="text" class="text-input ltr-input" id="saveDirInput" />
+            <button class="btn" id="browseSaveDirBtn" type="button" data-i18n="browse">Browse</button>
+          </div>
+        </div>
+
+        <div class="error-text" id="newModalError"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="hint-text" id="newFooterHint"></span>
+        <div class="footer-right">
+          <button class="btn" id="cancelNewBtn" type="button" data-i18n="cancel">Cancel</button>
+          <button class="btn btn-primary" id="startDownloadBtn" type="button" data-i18n="start_download">Start download</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title" data-i18n="settings">Settings</div>
+        <button class="btn btn-icon btn-ghost" id="closeSettingsModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <!-- Proxy & v2rayN Section -->
+        <div>
+          <label class="field-label" data-i18n="set_vpn_section">VPN & Proxy (v2rayN Set System Proxy)</label>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
+                <span class="dot dot-green" id="setProxyDot"></span>
+                <span id="setProxyStatus">Checking proxy...</span>
+              </div>
+              <button class="btn btn-xs" id="refreshProxyBtn" type="button" data-i18n="refresh">Refresh</button>
+            </div>
+            <div class="settings-row">
+              <span data-i18n="proxy_mode">Proxy mode</span>
+              <select class="select-input" id="setProxyMode" style="width:260px;">
+                <option value="system" data-i18n="proxy_opt_system">Follow Windows System Proxy (v2ray)</option>
+                <option value="v2ray" data-i18n="proxy_opt_v2ray">Always use local v2ray port (auto)</option>
+                <option value="custom" data-i18n="proxy_opt_custom">Custom HTTP / SOCKS5 proxy</option>
+                <option value="direct" data-i18n="proxy_opt_direct">Direct connection (no proxy)</option>
+              </select>
+            </div>
+            <div class="input-row" id="customProxyRow" style="display:none;">
+              <input type="text" class="text-input ltr-input" id="setCustomProxy" placeholder="http://127.0.0.1:10808 or socks5://127.0.0.1:10808" />
+              <button class="btn" id="detectV2rayBtn" type="button" data-i18n="detect_v2ray">Detect v2ray</button>
+            </div>
+            <div class="hint-text" data-i18n="proxy_hint">Routes yt-dlp, Aria2c Turbo connections, and thumbnails directly through your active v2ray tunnel.</div>
+          </div>
+        </div>
+
+        <!-- YouTube Sign-In & Cookies -->
+        <div>
+          <label class="field-label" data-i18n="set_yt_section">YouTube account & cookies</label>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
+                <span class="dot dot-muted" id="ytAuthDot"></span>
+                <span id="ytAuthLabel">Not signed in</span>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-primary btn-sm" id="ytSigninBtn" type="button" data-i18n="signin_yt">Sign in to YouTube</button>
+                <button class="btn btn-sm" id="ytRefreshBtn" type="button" style="display:none;" data-i18n="refresh">Refresh</button>
+                <button class="btn btn-sm" id="ytSignoutBtn" type="button" style="display:none;" data-i18n="sign_out">Sign out</button>
+              </div>
+            </div>
+            <div class="hint-text" id="ytAuthHint" data-i18n="yt_auth_hint">Fixes YouTube VPN sign-in checks. Stored strictly locally on this PC.</div>
+
+            <div class="settings-row" style="border-top:1px solid var(--divider);padding-top:9px;">
+              <span data-i18n="cookie_source">Cookie source</span>
+              <select class="select-input" id="cookieSourceSelect" style="width:210px;">
+                <option value="none" data-i18n="cookie_none">None (default)</option>
+                <option value="youtube_signin" data-i18n="cookie_yt">In-app YouTube Sign-In</option>
+                <option value="firefox">Mozilla Firefox</option>
+                <option value="chrome">Google Chrome</option>
+                <option value="edge">Microsoft Edge</option>
+                <option value="brave">Brave Browser</option>
+                <option value="opera">Opera</option>
+                <option value="file" data-i18n="cookie_file">cookies.txt file...</option>
+              </select>
+            </div>
+
+            <div class="input-row" id="cookieFileRow" style="display:none;">
+              <input type="text" class="text-input ltr-input" id="cookieFileInput" placeholder="Select cookies.txt file..." />
+              <button class="btn" id="pickCookieFileBtn" type="button" data-i18n="pick_file">Pick file</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Speed & Performance -->
+        <div>
+          <label class="field-label" data-i18n="set_perf_section">Turbo engine & network performance</label>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span data-i18n="turbo_conns">Turbo connections per stream (Aria2c)</span>
+              <select class="select-input" id="setTurboConns" style="width:175px;">
+                <option value="4" data-i18n="conn_4">4 connections</option>
+                <option value="8" data-i18n="conn_8">8 (Best for YouTube)</option>
+                <option value="12" data-i18n="conn_12">12 connections</option>
+                <option value="16" data-i18n="conn_16">16 (Max)</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <span data-i18n="force_ipv4">Force IPv4 (eliminates 5–10s VPN IPv6 stalls)</span>
+              <label class="switch-label">
+                <input type="checkbox" id="setForceIpv4" checked hidden />
+                <span class="switch"></span>
+              </label>
+            </div>
+            <div class="settings-row">
+              <span data-i18n="parallel_dl">Parallel queue downloads</span>
+              <select class="select-input" id="setConcurrent" style="width:110px;">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <span data-i18n="slow_limit">Slow mode speed limit</span>
+              <select class="select-input ltr-input" id="setSlowLimit" style="width:110px;">
+                <option value="0.5">0.5 MB/s</option>
+                <option value="1.0">1.0 MB/s</option>
+                <option value="2.0">2.0 MB/s</option>
+                <option value="5.0">5.0 MB/s</option>
+                <option value="10.0">10.0 MB/s</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <span data-i18n="auto_resume">Auto-resume unfinished downloads on startup</span>
+              <label class="switch-label">
+                <input type="checkbox" id="setAutoResume" hidden />
+                <span class="switch"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" data-i18n="default_folder">Default downloads folder</label>
+          <div class="input-row">
+            <input type="text" class="text-input ltr-input" id="setDownloadDir" />
+            <button class="btn" id="browseDefaultDirBtn" type="button" data-i18n="browse">Browse</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" data-i18n="sub_defaults">Subtitles defaults</label>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span data-i18n="pref_sub_langs">Preferred language codes</span>
+              <input type="text" class="text-input ltr-input" id="setSubLangs" placeholder="fa,en" style="width:180px;" />
+            </div>
+            <div class="settings-row">
+              <span data-i18n="default_hard_size">Default Hard-sub text size</span>
+              <select class="select-input" id="setSubFontSize" style="width:180px;">
+                <option value="small" data-i18n="size_small">Small</option>
+                <option value="medium" data-i18n="size_medium_def">Medium (Default)</option>
+                <option value="large" data-i18n="size_large">Large</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" data-i18n="engines_updates">Engines & updates</label>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div dir="ltr" style="text-align:left;">
+                <div style="font-weight:600;" id="appVerText">MediaDrop v1.0.0</div>
+                <div class="hint-text" id="appUpdateStatusText" style="display:none;"></div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn" id="checkAppUpdateBtn" type="button" data-i18n="check_updates">Check for updates</button>
+                <button class="btn btn-primary" id="openAppUpdateBtn" type="button" style="display:none;" data-i18n="download_update">Download update</button>
+              </div>
+            </div>
+            <div class="settings-row" style="border-top:1px solid var(--divider);padding-top:9px;">
+              <div dir="ltr" style="text-align:left;">
+                <div style="font-weight:600;" id="ytdlpVerText">yt-dlp: --</div>
+                <div class="hint-text" id="aria2VerText">Aria2c: --</div>
+                <div class="hint-text" id="ffmpegVerText">FFmpeg: --</div>
+              </div>
+              <button class="btn" id="updateYtdlpBtn" type="button" data-i18n="update_ytdlp">Update yt-dlp</button>
+            </div>
+            <div class="hint-text" id="updateStatusText" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span></span>
+        <div class="footer-right">
+          <button class="btn" id="cancelSettingsBtn" type="button" data-i18n="cancel">Cancel</button>
+          <button class="btn btn-primary" id="saveSettingsBtn" type="button" data-i18n="save_settings">Save settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Attach Subtitle Modal (Right-Click on Completed Video) -->
+  <div class="modal-backdrop" id="attachSubModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-title" data-i18n="attach_title">Attach subtitle to video</div>
+        <button class="btn btn-icon btn-ghost" id="closeAttachSubModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="attach-target-card">
+          <div class="attach-target-title" id="attachTargetTitle">Video</div>
+          <div class="attach-target-file" id="attachTargetFile"></div>
+        </div>
+
+        <div>
+          <label class="field-label" data-i18n="how_to_attach">How to attach</label>
+          <div class="segmented seg-large" id="attachModeSeg">
+            <button class="seg-btn active" data-val="soft" type="button" data-i18n="attach_soft_btn">Soft-sub (Embed • &lt;1s)</button>
+            <button class="seg-btn" data-val="hard" type="button" data-i18n="attach_hard_btn">Hard-sub (Burn on video)</button>
+          </div>
+          <div class="hint-text" id="attachModeHint" style="margin-top:6px;"></div>
+        </div>
+
+        <div>
+          <label class="field-label" data-i18n="sub_source_label">Subtitle source</label>
+          <div class="segmented seg-large" id="attachSourceSeg">
+            <button class="seg-btn active" data-val="local" type="button" data-i18n="attach_local_btn">From computer (.srt / .ass / .vtt)</button>
+            <button class="seg-btn" data-val="video" id="attachSourceVideoBtn" type="button" data-i18n="from_video_link">From video link</button>
+          </div>
+        </div>
+
+        <!-- Local file picker -->
+        <div id="attachLocalBox">
+          <label class="field-label" data-i18n="sub_file_label">Subtitle file</label>
+          <div class="input-row">
+            <input type="text" class="text-input ltr-input" id="attachFileInput" data-i18n-ph="sub_file_ph" placeholder="Choose a .srt, .ass, or .vtt file..." readonly />
+            <button class="btn" id="attachBrowseBtn" type="button" data-i18n="browse">Browse</button>
+          </div>
+        </div>
+
+        <!-- Online video subtitle picker -->
+        <div id="attachVideoBox" style="display:none;">
+          <div class="sub-picker-header" style="margin-bottom:6px;">
+            <input type="text" class="pl-mini-input" id="attachSubSearchInput" data-i18n-ph="sub_search_ph" placeholder="Search language (e.g. Persian, fa, English)..." style="flex:1;" />
+            <button class="btn btn-xs" id="attachFetchSubsBtn" type="button" data-i18n="reload">Reload</button>
+          </div>
+          <div class="sub-chips" id="attachSubChips"></div>
+          <div class="hint-text" id="attachSubStatusHint" style="margin-top:5px;"></div>
+        </div>
+
+        <!-- Hard-sub Font Size -->
+        <div class="settings-card" id="attachFontBox" style="display:none;">
+          <div class="settings-row">
+            <span data-i18n="hard_text_size">Hard-sub text size</span>
+            <div class="segmented" id="attachFontSeg">
+              <button class="seg-btn" data-val="small" type="button" data-i18n="size_small">Small</button>
+              <button class="seg-btn active" data-val="medium" type="button" data-i18n="size_medium">Medium</button>
+              <button class="seg-btn" data-val="large" type="button" data-i18n="size_large">Large</button>
+            </div>
+          </div>
+          <div class="hint-text" data-i18n="rtl_auto_hint">Auto-detects Persian (RTL) script and Windows-1256 encoding for crisp rendering.</div>
+        </div>
+
+        <div class="checks-card">
+          <label class="check-item">
+            <input type="checkbox" id="attachKeepOriginal" checked />
+            <span data-i18n="keep_original">Keep original video (save as a new copy)</span>
+          </label>
+        </div>
+
+        <div class="error-text" id="attachModalError"></div>
+      </div>
+      <div class="modal-footer">
+        <span class="hint-text" id="attachFooterHint"></span>
+        <div class="footer-right">
+          <button class="btn" id="cancelAttachSubBtn" type="button" data-i18n="cancel">Cancel</button>
+          <button class="btn btn-primary" id="confirmAttachSubBtn" type="button" data-i18n="attach_confirm">Attach subtitle</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right-Click Context Menu -->
+  <div class="ctx-menu" id="ctxMenu"></div>
+
+  <!-- Subtle Toast Notification -->
+  <div class="toast" id="toast"></div>
+
+  <script>/*__SCRIPT__*/</script>
+</body>
+</html>

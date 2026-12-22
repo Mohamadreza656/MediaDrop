@@ -1,0 +1,108 @@
+"""Persistent user settings stored in local config.json."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+APP_VERSION = "1.0.0"
+GITHUB_REPO = "Mohamadreza656/MediaDrop"
+
+APP_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = APP_DIR / "config.json"
+CACHE_DIR = APP_DIR / ".cache"
+THUMBS_DIR = CACHE_DIR / "thumbs"
+YOUTUBE_COOKIES_PATH = CACHE_DIR / "youtube_cookies.txt"
+WEBVIEW_PROFILE_DIR = CACHE_DIR / "webview_profile"
+
+
+def default_download_dir() -> str:
+    return str(Path.home() / "Downloads" / "MediaDrop")
+
+
+@dataclass
+class AppSettings:
+    download_dir: str = ""
+    theme: str = "light"  # "light" | "dark"
+    language: str = "en"  # "en" | "fa"
+    speed_unit: str = "MB/s"  # "MB/s" | "Mbps"
+    turbo_mode: bool = True  # Use aria2c multi-connection + dual-stream parallel engine
+    turbo_connections: int = 8  # 4 | 8 | 12 | 16 (8 is optimal for YouTube without 403/429)
+    force_ipv4: bool = True  # Avoid 5-10s IPv6 timeout stalls on VPNs
+    proxy_mode: str = "system"  # "system" (Windows/v2ray System Proxy) | "v2ray" | "custom" | "direct"
+    custom_proxy: str = ""  # e.g. "http://127.0.0.1:10808"
+    slow_mode: bool = False
+    slow_mode_mbs: float = 2.0  # MB/s cap when Slow mode is enabled
+    default_mode: str = "video"  # "video" | "audio"
+    default_video_format: str = "mp4"
+    default_video_quality: str = "1080p"
+    default_audio_format: str = "mp3"
+    default_audio_quality: str = "320k"
+    default_subtitle_format: str = "srt"
+    download_playlist: bool = False
+    skip_existing: bool = True
+    subtitles: bool = False
+    subtitle_langs: str = "en"
+    subtitle_mode: str = "none"  # "none" | "soft" | "hard" | "separate"
+    subtitle_font_size: str = "medium"  # "small" | "medium" | "large"
+    embed_thumbnail: bool = False
+    cookies_source: str = "none"  # none | youtube_signin | chrome | edge | firefox | brave | opera | file
+    cookies_file: str = ""
+    auto_resume_on_startup: bool = False
+    max_concurrent: int = 2
+
+    def __post_init__(self) -> None:
+        if not self.download_dir:
+            self.download_dir = default_download_dir()
+        if self.theme not in ("light", "dark"):
+            self.theme = "light"
+        if self.language not in ("en", "fa"):
+            self.language = "en"
+        if self.speed_unit not in ("MB/s", "Mbps"):
+            self.speed_unit = "MB/s"
+        if self.default_mode not in ("video", "audio", "subtitles"):
+            self.default_mode = "video"
+        if self.proxy_mode not in ("system", "v2ray", "custom", "direct"):
+            self.proxy_mode = "system"
+        if self.subtitle_mode not in ("none", "soft", "hard", "separate"):
+            self.subtitle_mode = "separate" if self.subtitles else "none"
+        if self.subtitle_font_size not in ("small", "medium", "large"):
+            self.subtitle_font_size = "medium"
+        if self.default_subtitle_format not in ("srt", "vtt", "ass"):
+            self.default_subtitle_format = "srt"
+        try:
+            self.turbo_connections = max(2, min(16, int(self.turbo_connections)))
+        except (TypeError, ValueError):
+            self.turbo_connections = 8
+        try:
+            self.slow_mode_mbs = max(0.1, float(self.slow_mode_mbs))
+        except (TypeError, ValueError):
+            self.slow_mode_mbs = 2.0
+        try:
+            self.max_concurrent = max(1, min(4, int(self.max_concurrent)))
+        except (TypeError, ValueError):
+            self.max_concurrent = 2
+
+
+def load_settings(path: Path = CONFIG_PATH) -> AppSettings:
+    if not path.exists():
+        settings = AppSettings()
+        save_settings(settings, path)
+        return settings
+    try:
+        raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        valid_keys = {f for f in AppSettings.__dataclass_fields__}
+        filtered = {k: v for k, v in raw.items() if k in valid_keys}
+        return AppSettings(**filtered)
+    except Exception:
+        return AppSettings()
+
+
+def save_settings(settings: AppSettings, path: Path = CONFIG_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp_path, path)

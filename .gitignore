@@ -1,0 +1,27 @@
+# Python virtual environment & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Private user data, YouTube login cookies, WebView2 profile & personal history (NEVER commit!)
+.cache/
+config.json
+history.json
+*.json.tmp
+cookies.txt
+
+# Local bundled binaries & build artifacts
+bin/*.exe
+dist/
+build/
+*.spec
+*.lnk
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

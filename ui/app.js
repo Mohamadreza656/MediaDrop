@@ -1,0 +1,2930 @@
+/* MediaDrop Pro v2 — 60fps Frontend Controller (Turbo, Proxy, Smart Duplicate & Playlist Picker) */
+(() => {
+  const VIDEO_FORMATS = [
+    { value: "mp4", label: "MP4 (Universal)" },
+    { value: "mkv", label: "MKV (Fastest <1s merge)" },
+    { value: "webm", label: "WEBM" },
+  ];
+  const VIDEO_QUALITIES = ["Best", "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p"];
+  const AUDIO_FORMATS = [
+    { value: "mp3", label: "MP3" },
+    { value: "m4a", label: "M4A (Fast)" },
+    { value: "opus", label: "OPUS (Fast)" },
+    { value: "flac", label: "FLAC (Lossless)" },
+    { value: "wav", label: "WAV" },
+  ];
+  const AUDIO_QUALITIES = ["320k", "256k", "192k", "128k"];
+  const SUBTITLE_FORMATS = [
+    { value: "srt", label: "SRT (Universal — PotPlayer / VLC / TV)" },
+    { value: "vtt", label: "VTT (WebVTT)" },
+    { value: "ass", label: "ASS (Advanced SubStation)" },
+  ];
+
+  const FILTERS = [
+    { id: "all", key: "filter_all" },
+    { id: "downloading", key: "filter_downloading" },
+    { id: "paused", key: "filter_paused" },
+    { id: "completed", key: "filter_completed" },
+    { id: "playlists", key: "filter_playlists" },
+    { id: "audio", key: "filter_audio" },
+    { id: "subtitles", key: "filter_subtitles" },
+    { id: "failed", key: "filter_failed" },
+  ];
+
+  const I18N = {
+    en: {
+      filter_all: "All downloads",
+      filter_downloading: "Downloading",
+      filter_paused: "Paused",
+      filter_completed: "Completed",
+      filter_playlists: "Playlists",
+      filter_audio: "Audio",
+      filter_subtitles: "Subtitles",
+      filter_failed: "Failed",
+      search_placeholder: "Search downloads",
+      clear_done: "Clear done",
+      open_folder: "Open folder",
+      new_download: "New download",
+      ready: "Ready",
+      ffmpeg_missing: "FFmpeg missing",
+      active_n: "{n} active",
+      resume_all: "▶ Resume all",
+      resume_banner_one: "1 paused download saved — resume right where you left off.",
+      resume_banner_many: "{n} paused downloads saved — resume right where you left off.",
+      empty_title: "No downloads yet",
+      empty_sub: "Press Ctrl+V anywhere to paste a link, or click + New download.",
+      empty_no_match: "No matching downloads",
+      empty_no_filter: "No {label}",
+      empty_try_search: "Try a different search term.",
+      empty_status_hint: "Items matching this status will appear here.",
+      show_all: "Show all downloads",
+      turbo_label: "⚡ Turbo",
+      slow_mode: "Slow mode",
+      completed: "Completed",
+      failed: "Failed",
+      dbl_open: "Double-click to open",
+      waiting_queue: "Waiting in queue...",
+      paused_resume: "Paused — ready to resume",
+      connecting: "Connecting...",
+      playlist: "Playlist",
+      subs_only_pill: "Subtitles only",
+      soft_sub: "Soft-sub",
+      hard_sub: "Hard-sub",
+      srt_file: ".srt file",
+      ctx_play: "▶  Play / Open file",
+      ctx_attach_sub: "💬  Attach subtitle (Soft / Hard)...",
+      ctx_explorer: "📁  Show in Explorer",
+      ctx_pause: "⏸  Pause download",
+      ctx_resume: "▶  Resume / Retry",
+      ctx_copy: "🔗  Copy source link",
+      ctx_remove: "Remove from list",
+      ctx_delete: "Delete file from disk",
+      ctx_inp_paste: "📋  Paste",
+      ctx_inp_copy: "📄  Copy",
+      ctx_inp_cut: "✂️  Cut",
+      ctx_inp_select_all: "Select all",
+      ctx_inp_clear: "Clear",
+      copied_link: "Link copied to clipboard",
+      media_link: "Media or playlist link",
+      paste: "Paste",
+      preview: "Preview",
+      loading: "Loading...",
+      preview_idle_title: "Paste a link to preview or start immediately",
+      preview_idle_sub: "Supports YouTube & 1,000+ sites",
+      fetching_info: "Fetching media info...",
+      fetching_hint: "You can also click Start download immediately without waiting.",
+      signin_yt: "Sign in to YouTube",
+      load_playlist: "Load full playlist",
+      single_video: "Single video only",
+      already_downloaded: "Already downloaded",
+      prev_downloaded: "Previously downloaded",
+      archive_sub: "Recorded in your downloaded_archive.txt history.",
+      open_file: "Open file",
+      download_again: "Download again",
+      dup_footer_hint: "Duplicate detected — click Open file or Download again.",
+      turbo_active_hint: "⚡ Turbo Aria2c active",
+      pl_selected: "Selected: {sel} / {tot}",
+      pl_downloaded_badge: "{n} already downloaded",
+      pl_all: "All",
+      pl_none: "None",
+      pl_invert: "Invert",
+      pl_only_new: "Only new",
+      pl_search_ph: "Filter playlist titles... (Shift+Click for range)",
+      pl_range_ph: "Range: 1-10, 15",
+      apply: "Apply",
+      mode_video: "Video",
+      mode_audio: "Audio only",
+      mode_subs: "Subtitles only",
+      format: "Format",
+      sub_format: "Subtitle format",
+      quality: "Quality",
+      add_subtitles: "Add subtitles (Soft / Hard)",
+      trim_clip: "✂️ Trim / Clip",
+      clip_start: "Start time",
+      clip_end: "End time",
+      clip_hint: "Format: MM:SS or HH:MM:SS — downloads only this exact segment.",
+      clip_err_range: "End time must be greater than start time (e.g. 01:00 to 03:30).",
+      clip_err_empty: "Please enter a start or end time for the clip (e.g. 01:20).",
+      embed_cover: "Embed cover art",
+      skip_existing: "Skip already downloaded",
+      attach_style: "Attach style",
+      source: "Source",
+      from_video: "From video",
+      from_computer: "From computer",
+      sub_search_ph: "Search language (e.g. Persian, fa, English)...",
+      sub_codes_ph: "Language codes e.g. fa,en",
+      sub_file_ph: "Choose a .srt, .ass, or .vtt subtitle file...",
+      browse: "Browse",
+      burn_text_size: "Burn text size",
+      size_small: "Small",
+      size_medium: "Medium",
+      size_medium_def: "Medium (Default)",
+      size_large: "Large",
+      hint_sub_only: "Downloads ONLY the selected subtitle file(s) — zero video or audio downloaded.",
+      hint_sub_soft: "Soft-sub embeds subtitles inside the video in <1s (lossless, toggleable in PotPlayer/VLC).",
+      hint_sub_hard: "Hard-sub burns 1 subtitle permanently onto video frames (re-encodes video; Persian RTL & CP1256 supported).",
+      hint_sub_srt: "Saves separate .srt subtitle file(s) right next to the downloaded video.",
+      save_to_folder: "Save to folder",
+      cancel: "Cancel",
+      start_download: "Start download",
+      dl_n_videos: "Download {n} videos",
+      dl_1_video: "Download 1 video",
+      dl_n_audio: "Download {n} audio files",
+      dl_1_audio: "Download 1 audio file",
+      dl_n_subs: "Download {n} subtitles",
+      dl_1_sub: "Download 1 subtitle",
+      select_at_least_1: "Select at least 1 item",
+      disk_warn_low: "Low disk space: ~{est} estimated, only {free} free on target drive.",
+      disk_warn_full: "Not enough disk space! ~{est} estimated exceeds {free} free on target drive.",
+      settings: "Settings",
+      set_vpn_section: "VPN & Proxy (v2rayN Set System Proxy)",
+      refresh: "Refresh",
+      proxy_mode: "Proxy mode",
+      proxy_opt_system: "Follow Windows System Proxy (v2ray)",
+      proxy_opt_v2ray: "Always use local v2ray port (auto)",
+      proxy_opt_custom: "Custom HTTP / SOCKS5 proxy",
+      proxy_opt_direct: "Direct connection (no proxy)",
+      detect_v2ray: "Detect v2ray",
+      proxy_hint: "Routes yt-dlp, Aria2c Turbo connections, and thumbnails directly through your active v2ray tunnel.",
+      proxy_active_lbl: "Active proxy: {lbl}",
+      proxy_direct_lbl: "Direct connection (no active proxy)",
+      set_yt_section: "YouTube account & cookies",
+      signed_in_yt: "Signed in to YouTube",
+      not_signed_in: "Not signed in",
+      sign_out: "Sign out",
+      yt_auth_hint: "Fixes YouTube VPN sign-in checks. Stored strictly locally on this PC.",
+      cookie_source: "Cookie source",
+      cookie_none: "None (default)",
+      cookie_yt: "In-app YouTube Sign-In",
+      cookie_file: "cookies.txt file...",
+      pick_file: "Pick file",
+      set_perf_section: "Turbo engine & network performance",
+      turbo_conns: "Turbo connections per stream (Aria2c)",
+      conn_4: "4 connections",
+      conn_8: "8 (Best for YouTube)",
+      conn_12: "12 connections",
+      conn_16: "16 (Max)",
+      force_ipv4: "Force IPv4 (eliminates 5–10s VPN IPv6 stalls)",
+      parallel_dl: "Parallel queue downloads",
+      slow_limit: "Slow mode speed limit",
+      auto_resume: "Auto-resume unfinished downloads on startup",
+      default_folder: "Default downloads folder",
+      sub_defaults: "Subtitles defaults",
+      pref_sub_langs: "Preferred language codes",
+      default_hard_size: "Default Hard-sub text size",
+      engines_updates: "Engines & updates",
+      check_updates: "Check for updates",
+      checking_updates: "Checking...",
+      download_update: "Download update",
+      app_up_to_date: "You are on the latest version ({ver}).",
+      app_update_avail: "New version {ver} is available on GitHub!",
+      app_update_err: "Could not check for updates: {err}",
+      update_ytdlp: "Update yt-dlp",
+      save_settings: "Save settings",
+      settings_saved: "Settings saved",
+      attach_title: "Attach subtitle to video",
+      how_to_attach: "How to attach",
+      attach_soft_btn: "Soft-sub (Embed • <1s)",
+      attach_hard_btn: "Hard-sub (Burn on video)",
+      sub_source_label: "Subtitle source",
+      attach_local_btn: "From computer (.srt / .ass / .vtt)",
+      from_video_link: "From video link",
+      sub_file_label: "Subtitle file",
+      reload: "Reload",
+      hard_text_size: "Hard-sub text size",
+      rtl_auto_hint: "Auto-detects Persian (RTL) script and Windows-1256 encoding for crisp rendering.",
+      keep_original: "Keep original video (save as a new copy)",
+      attach_confirm: "Attach subtitle",
+      attach_hint_soft: "Embeds subtitle track losslessly inside the video in <1s. Turn on/off anytime in PotPlayer or VLC.",
+      attach_hint_hard: "Burns subtitle permanently into the video image (re-encodes video, works on every phone & TV).",
+      attach_footer_soft: "Fast lossless FFmpeg muxing (<1s)",
+      attach_footer_hard: "Hard-sub burn shows live progress in queue",
+      turbo_on_toast: "⚡ Turbo Aria2c enabled",
+      turbo_off_toast: "Turbo disabled (using standard downloader)",
+      lang_switched_toast: "Language switched to English",
+    },
+    fa: {
+      filter_all: "همه دانلودها",
+      filter_downloading: "در حال دانلود",
+      filter_paused: "متوقف‌شده",
+      filter_completed: "تکمیل‌شده",
+      filter_playlists: "پلی‌لیست‌ها",
+      filter_audio: "صوتی",
+      filter_subtitles: "زیرنویس‌ها",
+      filter_failed: "ناموفق",
+      search_placeholder: "جستجو در دانلودها",
+      clear_done: "پاک کردن تکمیل‌شده‌ها",
+      open_folder: "باز کردن پوشه",
+      new_download: "دانلود جدید",
+      ready: "آماده",
+      ffmpeg_missing: "FFmpeg نصب نیست",
+      active_n: "{n} فعال",
+      resume_all: "▶ ادامه همه",
+      resume_banner_one: "۱ دانلود متوقف‌شده ذخیره شده — دقیقاً از ادامه دانلود کنید.",
+      resume_banner_many: "{n} دانلود متوقف‌شده ذخیره شده — دقیقاً از ادامه دانلود کنید.",
+      empty_title: "هنوز دانلودی ثبت نشده",
+      empty_sub: "هر جای صفحه Ctrl+V بزنید تا لینک پیست شود، یا روی + دانلود جدید کلیک کنید.",
+      empty_no_match: "دانلودی با این مشخصات پیدا نشد",
+      empty_no_filter: "موردی در «{label}» نیست",
+      empty_try_search: "عبارت جستجوی دیگری امتحان کنید.",
+      empty_status_hint: "دانلودهای مربوط به این دسته اینجا نمایش داده می‌شوند.",
+      show_all: "نمایش همه دانلودها",
+      turbo_label: "⚡ توربو",
+      slow_mode: "حالت آهسته",
+      completed: "تکمیل شد",
+      failed: "ناموفق",
+      dbl_open: "دوبار کلیک برای باز کردن",
+      waiting_queue: "در صف انتظار...",
+      paused_resume: "متوقف — آماده ادامه",
+      connecting: "در حال اتصال...",
+      playlist: "پلی‌لیست",
+      subs_only_pill: "فقط زیرنویس",
+      soft_sub: "زیرنویس نرم",
+      hard_sub: "زیرنویس چسبیده",
+      srt_file: "فایل .srt",
+      ctx_play: "▶  پخش / باز کردن فایل",
+      ctx_attach_sub: "💬  چسباندن زیرنویس (نرم / دائم)...",
+      ctx_explorer: "📁  نمایش در پوشه",
+      ctx_pause: "⏸  توقف دانلود",
+      ctx_resume: "▶  ادامه / تلاش مجدد",
+      ctx_copy: "🔗  کپی لینک اصلی",
+      ctx_remove: "حذف از لیست",
+      ctx_delete: "حذف فایل از سیستم",
+      ctx_inp_paste: "📋  پیست (چسباندن)",
+      ctx_inp_copy: "📄  کپی",
+      ctx_inp_cut: "✂️  برش (Cut)",
+      ctx_inp_select_all: "انتخاب همه",
+      ctx_inp_clear: "پاک کردن",
+      copied_link: "لینک در کلیپ‌بورد کپی شد",
+      media_link: "لینک ویدیو یا پلی‌لیست",
+      paste: "پیست",
+      preview: "پیش‌نمایش",
+      loading: "در حال دریافت...",
+      preview_idle_title: "لینک را پیست کنید یا مستقیم دانلود را شروع کنید",
+      preview_idle_sub: "پشتیبانی از یوتیوب و بیش از ۱۰۰۰ سایت دیگر",
+      fetching_info: "در حال دریافت اطلاعات...",
+      fetching_hint: "بدون صبر کردن هم می‌توانید دکمه شروع دانلود را بزنید.",
+      signin_yt: "ورود به حساب یوتیوب",
+      load_playlist: "نمایش کل پلی‌لیست",
+      single_video: "فقط همین ویدیو",
+      already_downloaded: "قبلاً دانلود شده",
+      prev_downloaded: "قبلاً دانلود شده",
+      archive_sub: "در تاریخچه downloaded_archive.txt ثبت شده است.",
+      open_file: "باز کردن فایل",
+      download_again: "دانلود مجدد",
+      dup_footer_hint: "فایل تکراری است — می‌توانید فایل را باز کنید یا دوباره دانلود کنید.",
+      turbo_active_hint: "⚡ موتور توربو Aria2c فعال است",
+      pl_selected: "انتخاب‌شده: {sel} از {tot}",
+      pl_downloaded_badge: "{n} مورد قبلاً دانلود شده",
+      pl_all: "همه",
+      pl_none: "هیچ‌کدام",
+      pl_invert: "معکوس",
+      pl_only_new: "فقط جدیدها",
+      pl_search_ph: "جستجو در عنوان ویدیوها... (Shift+Click برای بازه)",
+      pl_range_ph: "بازه: 1-10, 15",
+      apply: "اعمال",
+      mode_video: "ویدیو",
+      mode_audio: "فقط صدا",
+      mode_subs: "فقط زیرنویس",
+      format: "فرمت",
+      sub_format: "فرمت زیرنویس",
+      quality: "کیفیت",
+      add_subtitles: "افزودن زیرنویس (نرم / دائم)",
+      trim_clip: "✂️ برش زمانی (کلیپ)",
+      clip_start: "زمان شروع",
+      clip_end: "زمان پایان",
+      clip_hint: "فرمت: MM:SS یا HH:MM:SS — فقط همین بخش از ویدیو دانلود می‌شود.",
+      clip_err_range: "زمان پایان باید از زمان شروع بیشتر باشد (مثلاً 01:00 تا 03:30).",
+      clip_err_empty: "لطفاً زمان شروع یا پایان برش را وارد کنید (مثلاً 01:20).",
+      embed_cover: "چسباندن کاور ویدیو",
+      skip_existing: "رد کردن فایل‌های قبلاً دانلودشده",
+      attach_style: "نوع چسباندن",
+      source: "منبع زیرنویس",
+      from_video: "از خود ویدیو",
+      from_computer: "از کامپیوتر",
+      sub_search_ph: "جستجوی زبان (مثلاً فارسی، fa، English)...",
+      sub_codes_ph: "کد زبان‌ها مثلاً fa,en",
+      sub_file_ph: "یک فایل زیرنویس .srt، .ass یا .vtt انتخاب کنید...",
+      browse: "انتخاب",
+      burn_text_size: "اندازه فونت زیرنویس",
+      size_small: "کوچک",
+      size_medium: "متوسط",
+      size_medium_def: "متوسط (پیش‌فرض)",
+      size_large: "بزرگ",
+      hint_sub_only: "فقط فایل زیرنویس انتخاب‌شده دانلود می‌شود — بدون دانلود ویدیو یا صدا.",
+      hint_sub_soft: "زیرنویس نرم زیر ۱ ثانیه داخل ویدیو قرار می‌گیرد (بدون افت کیفیت، قابل خاموش/روشن در پلیر).",
+      hint_sub_hard: "زیرنویس دائم روی تصویر حک می‌شود (پشتیبانی کامل از فارسی راست‌به‌چپ و انکدینگ CP1256).",
+      hint_sub_srt: "فایل زیرنویس .srt جداگانه کنار فایل ویدیو ذخیره می‌شود.",
+      save_to_folder: "پوشه ذخیره‌سازی",
+      cancel: "انصراف",
+      start_download: "شروع دانلود",
+      dl_n_videos: "دانلود {n} ویدیو",
+      dl_1_video: "دانلود ۱ ویدیو",
+      dl_n_audio: "دانلود {n} فایل صوتی",
+      dl_1_audio: "دانلود ۱ فایل صوتی",
+      dl_n_subs: "دانلود {n} زیرنویس",
+      dl_1_sub: "دانلود ۱ زیرنویس",
+      select_at_least_1: "حداقل ۱ مورد انتخاب کنید",
+      disk_warn_low: "هشدار کمبود فضای دیسک: حجم تخمینی ~{est} است و فقط {free} فضای خالی دارید.",
+      disk_warn_full: "فضای دیسک کافی نیست! حجم تخمینی ~{est} بیشتر از {free} فضای خالی این درایو است.",
+      settings: "تنظیمات",
+      set_vpn_section: "فیلترشکن و پروکسی (v2rayN Set System Proxy)",
+      refresh: "بروزرسانی",
+      proxy_mode: "حالت پروکسی",
+      proxy_opt_system: "پیروی از System Proxy ویندوز (v2ray)",
+      proxy_opt_v2ray: "استفاده خودکار از پورت محلی v2ray",
+      proxy_opt_custom: "پروکسی دستی HTTP / SOCKS5",
+      proxy_opt_direct: "اتصال مستقیم (بدون پروکسی)",
+      detect_v2ray: "شناسایی v2ray",
+      proxy_hint: "اتصال‌های yt-dlp، موتور توربو Aria2c و کاورها را مستقیم از تونل v2ray عبور می‌دهد.",
+      proxy_active_lbl: "پروکسی فعال: {lbl}",
+      proxy_direct_lbl: "اتصال مستقیم (بدون پروکسی فعال)",
+      set_yt_section: "حساب یوتیوب و کوکی‌ها",
+      signed_in_yt: "وارد حساب یوتیوب شده‌اید",
+      not_signed_in: "وارد نشده‌اید",
+      sign_out: "خروج",
+      yt_auth_hint: "خطای بررسی ربات یوتیوب روی VPN را برطرف می‌کند. اطلاعات فقط روی سیستم خودتان ذخیره می‌شود.",
+      cookie_source: "منبع کوکی",
+      cookie_none: "هیچ‌کدام (پیش‌فرض)",
+      cookie_yt: "ورود داخلی یوتیوب",
+      cookie_file: "فایل cookies.txt...",
+      pick_file: "انتخاب فایل",
+      set_perf_section: "موتور توربو و عملکرد شبکه",
+      turbo_conns: "تعداد اتصال همزمان توربو (Aria2c)",
+      conn_4: "۴ اتصال",
+      conn_8: "۸ اتصال (بهترین برای یوتیوب)",
+      conn_12: "۱۲ اتصال",
+      conn_16: "۱۶ اتصال (حداکثر)",
+      force_ipv4: "اجبار به IPv4 (حذف مکث ۵ تا ۱۰ ثانیه‌ای IPv6 روی VPN)",
+      parallel_dl: "تعداد دانلود همزمان در صف",
+      slow_limit: "محدودیت سرعت حالت آهسته",
+      auto_resume: "ادامه خودکار دانلودهای ناتمام هنگام باز شدن برنامه",
+      default_folder: "پوشه پیش‌فرض دانلودها",
+      sub_defaults: "تنظیمات پیش‌فرض زیرنویس",
+      pref_sub_langs: "کد زبان‌های ترجیحی",
+      default_hard_size: "اندازه فونت پیش‌فرض Hard-sub",
+      engines_updates: "موتورها و آپدیت",
+      check_updates: "بررسی آپدیت برنامه",
+      checking_updates: "در حال بررسی...",
+      download_update: "دانلود نسخه جدید",
+      app_up_to_date: "شما از آخرین نسخه ({ver}) استفاده می‌کنید.",
+      app_update_avail: "نسخه جدید {ver} در گیت‌هاب منتشر شده است!",
+      app_update_err: "خطا در بررسی آپدیت: {err}",
+      update_ytdlp: "آپدیت yt-dlp",
+      save_settings: "ذخیره تنظیمات",
+      settings_saved: "تنظیمات ذخیره شد",
+      attach_title: "چسباندن زیرنویس به ویدیو",
+      how_to_attach: "روش چسباندن",
+      attach_soft_btn: "Soft-sub (زیر ۱ ثانیه • قابل تنظیم)",
+      attach_hard_btn: "Hard-sub (حک دائم روی تصویر)",
+      sub_source_label: "منبع زیرنویس",
+      attach_local_btn: "از کامپیوتر (.srt / .ass / .vtt)",
+      from_video_link: "از لینک ویدیو",
+      sub_file_label: "فایل زیرنویس",
+      reload: "بارگذاری مجدد",
+      hard_text_size: "اندازه فونت Hard-sub",
+      rtl_auto_hint: "تشخیص خودکار زبان فارسی (راست‌به‌چپ) و تبدیل انکدینگ Windows-1256 برای نمایش بی‌نقص.",
+      keep_original: "نگه داشتن ویدیوی اصلی (ذخیره در فایل جدید)",
+      attach_confirm: "چسباندن زیرنویس",
+      attach_hint_soft: "زیرنویس را زیر ۱ ثانیه و بدون افت کیفیت داخل فایل ویدیو قرار می‌دهد (قابل روشن/خاموش در PotPlayer و VLC).",
+      attach_hint_hard: "زیرنویس را به‌طور دائم روی تصویر ویدیو حک می‌کند (قابل پخش در همه گوشی‌ها و تلویزیون‌ها).",
+      attach_footer_soft: "ادغام سریع و بدون افت کیفیت با FFmpeg",
+      attach_footer_hard: "پیشرفت حک زیرنویس به‌صورت زنده در صف نمایش داده می‌شود",
+      turbo_on_toast: "⚡ موتور توربو Aria2c فعال شد",
+      turbo_off_toast: "توربو خاموش شد (استفاده از موتور عادی)",
+      lang_switched_toast: "زبان برنامه به فارسی تغییر کرد",
+    },
+  };
+
+  function currentLang() {
+    return (state.settings && state.settings.language === "fa") ? "fa" : "en";
+  }
+
+  function t(key, vars) {
+    const lang = currentLang();
+    let str = (I18N[lang] && I18N[lang][key]) || (I18N.en && I18N.en[key]) || key;
+    if (vars) {
+      Object.keys(vars).forEach((k) => {
+        str = str.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k]));
+      });
+    }
+    return str;
+  }
+
+  function applyLanguage(lang) {
+    const clean = lang === "fa" ? "fa" : "en";
+    document.documentElement.lang = clean;
+    document.documentElement.dir = clean === "fa" ? "rtl" : "ltr";
+    const langText = $("langBtnText");
+    if (langText) langText.textContent = clean === "fa" ? "EN" : "فارسی";
+
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.getAttribute("data-i18n");
+      if (key) el.textContent = t(key);
+    });
+    document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-ph");
+      if (key) el.setAttribute("placeholder", t(key));
+    });
+  }
+
+  const ICONS = {
+    sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`,
+    moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+    pause: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`,
+    play: `<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+    retry: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
+    folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+    alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+    video: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="5 3 19 12 5 21 5 3"/></svg>`,
+    audio: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+  };
+
+  const PREVIEW_ART = {
+    video: `<svg class="preview-art" viewBox="0 0 104 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="mdVidBg" x1="0" y1="0" x2="104" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#D97706" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="#16A34A" stop-opacity="0.08"/>
+        </linearGradient>
+        <linearGradient id="mdAmber" x1="36" y1="12" x2="68" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#F59E0B"/>
+          <stop offset="100%" stop-color="#D97706"/>
+        </linearGradient>
+      </defs>
+      <rect width="104" height="58" fill="url(#mdVidBg)"/>
+      <rect x="8" y="8" width="88" height="34" rx="5" stroke="currentColor" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="3 3"/>
+      <circle cx="88" cy="14" r="2.6" fill="#16A34A" opacity="0.85"/>
+      <rect x="37" y="13" width="30" height="24" rx="7" fill="url(#mdAmber)"/>
+      <polygon points="49,20 59,25 49,30" fill="#FFFFFF"/>
+      <rect x="14" y="47" width="76" height="3.2" rx="1.6" fill="currentColor" fill-opacity="0.14"/>
+      <rect x="14" y="47" width="32" height="3.2" rx="1.6" fill="#D97706" opacity="0.85"/>
+      <circle cx="46" cy="48.6" r="2.6" fill="#D97706"/>
+    </svg>`,
+    audio: `<svg class="preview-art" viewBox="0 0 104 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="mdAudBg" x1="0" y1="0" x2="104" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#D97706" stop-opacity="0.16"/>
+          <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.06"/>
+        </linearGradient>
+      </defs>
+      <rect width="104" height="58" fill="url(#mdAudBg)"/>
+      <rect x="14" y="25" width="3.5" height="8" rx="1.75" fill="#D97706" opacity="0.38"/>
+      <rect x="21" y="19" width="3.5" height="20" rx="1.75" fill="#D97706" opacity="0.55"/>
+      <rect x="28" y="23" width="3.5" height="12" rx="1.75" fill="#D97706" opacity="0.45"/>
+      <rect x="72.5" y="23" width="3.5" height="12" rx="1.75" fill="#D97706" opacity="0.45"/>
+      <rect x="79.5" y="18" width="3.5" height="22" rx="1.75" fill="#D97706" opacity="0.55"/>
+      <rect x="86.5" y="25" width="3.5" height="8" rx="1.75" fill="#D97706" opacity="0.38"/>
+      <circle cx="52" cy="29" r="14" fill="#D97706"/>
+      <path d="M49 34V24.5L57.5 23V32.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="47.2" cy="34" r="2.2" fill="#FFFFFF"/>
+      <circle cx="55.7" cy="32.5" r="2.2" fill="#FFFFFF"/>
+    </svg>`,
+    subtitles: `<svg class="preview-art" viewBox="0 0 104 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="mdSubBg" x1="0" y1="0" x2="104" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#16A34A" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="#D97706" stop-opacity="0.12"/>
+        </linearGradient>
+      </defs>
+      <rect width="104" height="58" fill="url(#mdSubBg)"/>
+      <rect x="14" y="10" width="76" height="38" rx="6" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.2"/>
+      <rect x="37" y="16" width="30" height="12" rx="4" fill="#D97706"/>
+      <text x="52" y="25" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="700" font-family="Segoe UI, sans-serif">CC</text>
+      <rect x="24" y="34" width="56" height="3.5" rx="1.75" fill="#16A34A" opacity="0.8"/>
+      <rect x="32" y="40" width="40" height="3" rx="1.5" fill="currentColor" fill-opacity="0.28"/>
+    </svg>`,
+  };
+
+  function getPreviewPlaceholderSvg() {
+    return PREVIEW_ART[state.newMode] || PREVIEW_ART.video;
+  }
+
+  const state = {
+    settings: null,
+    items: [],
+    engine: {
+      ffmpeg_ok: true,
+      ffmpeg_ver: "",
+      aria2_ok: true,
+      aria2_ver: "",
+      ytdlp_ver: "",
+      signed_in: false,
+      disk_free: "",
+      disk_free_bytes: 0,
+      proxy_active: false,
+      proxy_label: "Direct",
+      proxy_url: "",
+    },
+    activeFilter: "all",
+    searchQuery: "",
+    bannerDismissed: false,
+    newMode: "video",
+    wantPlaylist: null,
+    fetchedInfo: null,
+    duplicateInfo: null,
+    previewThumbPath: "",
+    previewThumbData: "",
+    playlistEntries: [],
+    selectedIndices: new Set(),
+    plSearch: "",
+    lastClickedPlPos: -1,
+    fetchSeq: 0,
+    rowEls: new Map(),
+    // New Download subtitle picker state
+    newSubMode: "soft",       // "soft" | "hard" | "separate"
+    newSubSource: "video",    // "video" | "local"
+    newSubFontSize: "medium", // "small" | "medium" | "large"
+    newSubAvailable: [],      // [{code, name, auto}]
+    newSubSelected: new Set(),
+    newSubSearch: "",
+    availableQualities: [],   // Dynamic per-video qualities e.g. ["Best", "1080p", "720p", "480p", "360p"]
+    qualitySizes: {},         // Exact/approx bytes per quality label e.g. {"1080p": 142000000}
+    targetDriveFreeBytes: 0,  // Live free space on currently chosen save_dir drive
+    // Attach Subtitle modal state (right-click on completed video)
+    attachItem: null,
+    attachMode: "soft",       // "soft" | "hard"
+    attachSource: "local",    // "local" | "video"
+    attachFontSize: "medium",
+    attachAvailable: [],
+    attachSelected: new Set(),
+    attachSearch: "",
+    attachFetchedUrl: "",
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function api() {
+    return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+  }
+
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return "";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let val = bytes;
+    for (let i = 0; i < units.length; i++) {
+      if (val < 1024 || i === units.length - 1) {
+        return i === 0 ? `${Math.round(val)} B` : `${val.toFixed(1)} ${units[i]}`;
+      }
+      val /= 1024;
+    }
+    return "";
+  }
+
+  function formatSpeed(bps, unit) {
+    if (!bps || bps <= 0) return "";
+    if (unit === "Mbps") {
+      const mbps = (bps * 8) / 1_000_000;
+      return mbps < 1 ? `${Math.round((bps * 8) / 1000)} Kbps` : `${mbps.toFixed(1)} Mbps`;
+    }
+    const mbs = bps / (1024 * 1024);
+    return mbs < 1 ? `${Math.round(bps / 1024)} KB/s` : `${mbs.toFixed(1)} MB/s`;
+  }
+
+  function formatEta(sec) {
+    if (sec === null || sec === undefined || sec < 0) return "";
+    const total = Math.round(sec);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
+  function formatDuration(sec) {
+    if (!sec || sec <= 0) return "";
+    const total = Math.round(sec);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+
+  function matchesFilter(it, filterId) {
+    switch (filterId) {
+      case "downloading": return it.status === "downloading" || it.status === "queued";
+      case "paused": return it.status === "paused";
+      case "completed": return it.status === "completed";
+      case "playlists": return !!it.is_playlist;
+      case "audio": return it.mode === "audio";
+      case "subtitles": return it.mode === "subtitles";
+      case "failed": return it.status === "failed";
+      default: return true;
+    }
+  }
+
+  function matchesSearch(it, q) {
+    if (!q) return true;
+    const hay = `${it.title} ${it.channel} ${it.url} ${it.format} ${it.quality}`.toLowerCase();
+    return hay.includes(q);
+  }
+
+  function applyTheme(theme, animate = false, originEl = null) {
+    const cur = document.documentElement.getAttribute("data-theme");
+    const doApply = () => {
+      document.documentElement.setAttribute("data-theme", theme);
+      const btn = $("themeBtn");
+      btn.innerHTML = theme === "dark" ? ICONS.moon : ICONS.sun;
+      if (animate) {
+        btn.classList.remove("popping");
+        void btn.offsetWidth;
+        btn.classList.add("popping");
+      }
+    };
+
+    if (!animate || cur === theme) {
+      if (cur !== theme || !$("themeBtn").innerHTML) doApply();
+      return;
+    }
+
+    // Smooth radial View Transition expanding directly from the Theme button!
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof document.startViewTransition === "function" && !reduceMotion && !document.hidden) {
+      const el = originEl || $("themeBtn");
+      const rect = el ? el.getBoundingClientRect() : { left: window.innerWidth - 40, top: window.innerHeight - 20, width: 0, height: 0 };
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
+      try {
+        const vt = document.startViewTransition(() => {
+          doApply();
+        });
+        vt.ready.then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`],
+            },
+            {
+              duration: 460,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              pseudoElement: "::view-transition-new(root)",
+            }
+          );
+        }).catch(() => {});
+        return;
+      } catch (_) {}
+    }
+
+    // Graceful CSS cross-fade fallback
+    document.documentElement.classList.add("theme-anim");
+    doApply();
+    clearTimeout(applyTheme._t);
+    applyTheme._t = setTimeout(() => document.documentElement.classList.remove("theme-anim"), 380);
+  }
+
+  /* ---------------- Top & Bottom Bars ---------------- */
+  function renderTopAndBottomBars() {
+    if (!state.settings) return;
+    applyLanguage(state.settings.language || "en");
+
+    const counts = {};
+    FILTERS.forEach((f) => {
+      counts[f.id] = state.items.filter((it) => matchesFilter(it, f.id)).length;
+    });
+    const curFilter = FILTERS.find((f) => f.id === state.activeFilter) || FILTERS[0];
+    $("filterLabel").textContent = t(curFilter.key);
+    $("filterCount").textContent = counts[curFilter.id] || 0;
+
+    const menu = $("filterMenu");
+    menu.innerHTML = "";
+    FILTERS.forEach((f) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dropdown-item" + (f.id === state.activeFilter ? " active" : "");
+      btn.innerHTML = `<span>${escapeHtml(t(f.key))}</span><span class="count-pill">${counts[f.id]}</span>`;
+      btn.onclick = () => {
+        state.activeFilter = f.id;
+        menu.classList.remove("open");
+        renderAll();
+      };
+      menu.appendChild(btn);
+    });
+
+    $("clearDoneBtn").style.display = counts.completed > 0 ? "inline-flex" : "none";
+
+    // Engine, Auth & Live Proxy Pill
+    const activeCount = state.items.filter((it) => it.status === "downloading").length;
+    $("dotEngine").className = "dot " + (!state.engine.ffmpeg_ok ? "dot-red" : activeCount > 0 ? "dot-green dot-pulse" : "dot-green");
+    $("dotAuth").className = "dot " + (state.engine.signed_in ? "dot-green" : "dot-orange");
+    $("statusPillText").textContent = !state.engine.ffmpeg_ok
+      ? t("ffmpeg_missing")
+      : activeCount > 0
+      ? t("active_n", { n: activeCount })
+      : t("ready");
+
+    const proxyBadge = $("proxyBadge");
+    if (state.engine.proxy_active) {
+      proxyBadge.textContent = "VPN";
+      proxyBadge.title = `Proxy: ${state.engine.proxy_label}`;
+      proxyBadge.classList.add("on");
+    } else {
+      proxyBadge.classList.remove("on");
+    }
+
+    // Resume Banner
+    const pausedCount = counts.paused;
+    const banner = $("resumeBanner");
+    if (pausedCount > 0 && !state.bannerDismissed) {
+      $("resumeBannerText").textContent = pausedCount === 1
+        ? t("resume_banner_one")
+        : t("resume_banner_many", { n: pausedCount });
+      banner.classList.add("visible");
+    } else {
+      banner.classList.remove("visible");
+    }
+
+    // Bottom Bar
+    $("diskFreeText").textContent = state.engine.disk_free || "";
+    const totalSpeed = state.items.reduce((acc, it) => acc + (it.status === "downloading" ? (it.speed_bps || 0) : 0), 0);
+    $("totalSpeedText").textContent = totalSpeed > 0 ? `↓ ${formatSpeed(totalSpeed, state.settings.speed_unit)}` : "";
+
+    const turboOn = state.settings.turbo_mode !== false;
+    $("turboModeToggle").checked = turboOn;
+    $("turboSwitchLabel").classList.toggle("turbo-on", turboOn);
+
+    $("slowModeToggle").checked = !!state.settings.slow_mode;
+    $("unitMbs").classList.toggle("active", state.settings.speed_unit === "MB/s");
+    $("unitMbps").classList.toggle("active", state.settings.speed_unit === "Mbps");
+    applyTheme(state.settings.theme, false);
+  }
+
+  /* ---------------- Queue Rows ---------------- */
+  function buildRowStatusHtml(it, unit) {
+    if (it.status === "completed") {
+      const subParts = [];
+      if (it.total_bytes > 0) subParts.push(formatBytes(it.total_bytes));
+      if (it.skipped_count > 0) subParts.push(`${it.skipped_count} skipped`);
+      subParts.push(t("dbl_open"));
+      return `
+        <div class="status-badge done">${ICONS.check}<span>${escapeHtml(t("completed"))}</span></div>
+        <div class="status-meta">${escapeHtml(subParts.join("  •  "))}</div>
+      `;
+    }
+    if (it.status === "failed") {
+      return `
+        <div class="status-badge err">${ICONS.alert}<span>${escapeHtml(t("failed"))}</span></div>
+        <div class="status-meta" title="${escapeHtml(it.error_message || "")}">${escapeHtml(it.error_message || "Download error")}</div>
+      `;
+    }
+
+    const isPaused = it.status === "paused";
+    const detail = it.status_detail || "";
+    const isBurning = detail.includes("Burning subtitle");
+    const isSubOnlyActive = it.mode === "subtitles" && it.status === "downloading";
+    const isPostProc = detail.includes("Merging") || detail.includes("Finalizing") || detail.includes("Converting") || detail.includes("Embedding") || detail.includes("Fetching subtitle") || detail.includes("Downloading subtitle") || detail.includes("Downloading ") && isSubOnlyActive || detail.includes("Preparing subtitle");
+    const isConnecting = !isPaused && (it.status === "queued" || isSubOnlyActive || (it.progress <= 0.1 && (!it.downloaded_bytes || it.downloaded_bytes === 0)));
+    const pct = Math.max(0, Math.min(100, it.progress || 0));
+    const fillClass = isPaused ? "progress-fill paused" : (isConnecting || (isPostProc && !isBurning && pct < 100)) ? "progress-fill indeterminate" : "progress-fill";
+
+    let metaText = "";
+    if (it.status === "queued") {
+      metaText = t("waiting_queue");
+    } else if (isPaused) {
+      metaText = `${Math.round(pct)}%  •  ${detail || t("paused_resume")}`;
+    } else if (isBurning) {
+      metaText = pct > 0.1 ? detail : "Burning subtitle (Hard-sub)...";
+    } else if (isSubOnlyActive) {
+      metaText = detail || "Downloading subtitle...";
+    } else if (isPostProc) {
+      metaText = pct > 0.1 ? `${Math.round(pct)}%  •  ${detail}` : detail;
+    } else if (isConnecting) {
+      metaText = detail || t("connecting");
+    } else {
+      const parts = [`${Math.round(pct)}%`];
+      if (it.total_bytes > 0 && it.downloaded_bytes > 0) {
+        parts.push(`${formatBytes(it.downloaded_bytes)} / ${formatBytes(it.total_bytes)}`);
+      }
+      const spd = formatSpeed(it.speed_bps, unit);
+      if (spd) parts.push(spd);
+      const eta = formatEta(it.eta);
+      if (eta) parts.push(`ETA ${eta}`);
+      else if (it.skipped_count > 0) parts.push(`${it.skipped_count} skipped`);
+      if (detail.startsWith("Turbo")) {
+        parts.push("⚡");
+      } else if (detail.startsWith("Stream")) {
+        parts.push(detail.replace("...", ""));
+      }
+      metaText = parts.join("  •  ");
+    }
+
+    return `
+      <div class="progress-track"><div class="${fillClass}" style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="status-meta">${escapeHtml(metaText)}</div>
+    `;
+  }
+
+  function formatLangsPill(rawCsv) {
+    const parts = String(rawCsv || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return { label: "", full: "" };
+    if (parts.length <= 2) return { label: parts.join(", "), full: parts.join(", ") };
+    return {
+      label: `${parts[0]}, ${parts[1]} +${parts.length - 2}`,
+      full: parts.join(", "),
+    };
+  }
+
+  function updateSingleRowDOM(el, it) {
+    const unit = state.settings ? state.settings.speed_unit : "MB/s";
+    el.className = "dl-row" + (it.status === "completed" ? " completed" : "");
+
+    const thumbBox = el.querySelector(".thumb-wrap");
+    const badgeText = it.is_playlist
+      ? (it.playlist_count > 0 ? `${it.playlist_index || 0}/${it.playlist_count}` : "LIST")
+      : formatDuration(it.duration);
+
+    const curThumbSrc = el.dataset.thumbSrc || "";
+    const newThumbSrc = it.thumb_data || "";
+    if (newThumbSrc && newThumbSrc !== curThumbSrc) {
+      el.dataset.thumbSrc = newThumbSrc;
+      thumbBox.innerHTML = `<img src="${newThumbSrc}" alt="" />` + (badgeText ? `<span class="thumb-badge">${escapeHtml(badgeText)}</span>` : "");
+    } else if (!newThumbSrc && !el.dataset.placeholderSet) {
+      el.dataset.placeholderSet = "1";
+      thumbBox.innerHTML = (it.mode === "audio" ? ICONS.audio : ICONS.video) + (badgeText ? `<span class="thumb-badge">${escapeHtml(badgeText)}</span>` : "");
+    } else {
+      const b = thumbBox.querySelector(".thumb-badge");
+      if (b && badgeText) b.textContent = badgeText;
+    }
+
+    const titleEl = el.querySelector(".row-title");
+    titleEl.textContent = it.title || it.url;
+    titleEl.title = it.title || it.url;
+
+    const pillsEl = el.querySelector(".row-pills");
+    const pills = [
+      `<span class="pill">${escapeHtml((it.format || "").toUpperCase())}</span>`,
+    ];
+    if (it.mode === "subtitles") {
+      const langSrc = it.subtitle_langs || it.quality || "";
+      const lp = formatLangsPill(langSrc);
+      if (lp.label) {
+        pills.push(`<span class="pill" title="${escapeHtml(lp.full)}" dir="ltr">${escapeHtml(lp.label)}</span>`);
+      }
+    } else if (it.quality) {
+      pills.push(`<span class="pill">${escapeHtml(it.quality)}</span>`);
+    }
+    if (it.is_playlist) {
+      const plWord = t("playlist");
+      const plTxt = it.playlist_count > 0
+        ? (it.playlist_index > 0 ? `${plWord} ${it.playlist_index}/${it.playlist_count}` : `${plWord} (${it.playlist_count})`)
+        : plWord;
+      pills.push(`<span class="pill pill-amber">${escapeHtml(plTxt)}</span>`);
+    }
+    if (it.mode === "subtitles") {
+      pills.push(`<span class="pill pill-green">${escapeHtml(t("subs_only_pill"))}</span>`);
+    } else if (it.subtitles) {
+      const sm = (it.subtitle_mode || "").toLowerCase();
+      if (sm === "soft") pills.push(`<span class="pill pill-green">${escapeHtml(t("soft_sub"))}</span>`);
+      else if (sm === "hard") pills.push(`<span class="pill pill-amber">${escapeHtml(t("hard_sub"))}</span>`);
+      else pills.push(`<span class="pill">CC</span>`);
+    }
+    if (it.clip_start || it.clip_end) {
+      const cTxt = `✂ ${it.clip_start || "00:00"}–${it.clip_end || "end"}`;
+      pills.push(`<span class="pill pill-amber" dir="ltr">${escapeHtml(cTxt)}</span>`);
+    }
+    if (it.channel) pills.push(`<span class="pill pill-channel">${escapeHtml(it.channel)}</span>`);
+    pillsEl.innerHTML = pills.join("");
+
+    el.querySelector(".row-status").innerHTML = buildRowStatusHtml(it, unit);
+
+    const primaryBtn = el.querySelector(".act-primary");
+    if (it.status === "downloading" || it.status === "queued") {
+      primaryBtn.innerHTML = ICONS.pause;
+      primaryBtn.title = "Pause download";
+      primaryBtn.className = "btn btn-icon act-primary";
+    } else if (it.status === "paused") {
+      primaryBtn.innerHTML = ICONS.play;
+      primaryBtn.title = "Resume download";
+      primaryBtn.className = "btn btn-icon accent act-primary";
+    } else if (it.status === "failed") {
+      primaryBtn.innerHTML = ICONS.retry;
+      primaryBtn.title = "Retry download";
+      primaryBtn.className = "btn btn-icon accent act-primary";
+    } else {
+      primaryBtn.innerHTML = ICONS.folder;
+      primaryBtn.title = "Show in Explorer";
+      primaryBtn.className = "btn btn-icon act-primary";
+    }
+  }
+
+  function createRowDOM(it) {
+    const el = document.createElement("div");
+    el.className = "dl-row";
+    el.dataset.id = it.id;
+    el.innerHTML = `
+      <div class="thumb-wrap"></div>
+      <div class="row-info">
+        <div class="row-title"></div>
+        <div class="row-pills"></div>
+      </div>
+      <div class="row-status"></div>
+      <div class="row-actions">
+        <button class="btn btn-icon act-primary" type="button"></button>
+        <button class="btn btn-icon danger act-remove" type="button" title="Remove from list">${ICONS.close}</button>
+      </div>
+    `;
+
+    el.querySelector(".act-primary").onclick = (e) => {
+      e.stopPropagation();
+      const cur = state.items.find((x) => x.id === it.id);
+      if (!cur || !api()) return;
+      if (cur.status === "downloading" || cur.status === "queued") api().pause_item(cur.id);
+      else if (cur.status === "paused" || cur.status === "failed") api().resume_item(cur.id);
+      else api().open_item(cur.id, false);
+    };
+
+    el.querySelector(".act-remove").onclick = (e) => {
+      e.stopPropagation();
+      if (api()) api().remove_item(it.id, false);
+    };
+
+    el.ondblclick = () => {
+      const cur = state.items.find((x) => x.id === it.id);
+      if (cur && cur.status === "completed" && api()) {
+        api().open_item(cur.id, true);
+      }
+    };
+
+    el.oncontextmenu = (e) => {
+      e.preventDefault();
+      const cur = state.items.find((x) => x.id === it.id);
+      if (cur) openContextMenu(e.clientX, e.clientY, cur);
+    };
+
+    updateSingleRowDOM(el, it);
+    return el;
+  }
+
+  function renderList() {
+    const visible = state.items.filter(
+      (it) => matchesFilter(it, state.activeFilter) && matchesSearch(it, state.searchQuery)
+    );
+    const listEl = $("downloadList");
+    const emptyEl = $("emptyState");
+
+    if (visible.length === 0) {
+      listEl.innerHTML = "";
+      state.rowEls.clear();
+      emptyEl.style.display = "flex";
+      if (state.items.length === 0) {
+        $("emptyTitle").textContent = t("empty_title");
+        $("emptySub").textContent = t("empty_sub");
+        $("resetFilterBtn").style.display = "none";
+      } else {
+        const curFilter = FILTERS.find((f) => f.id === state.activeFilter);
+        const fLabel = curFilter ? t(curFilter.key) : "";
+        $("emptyTitle").textContent = state.searchQuery
+          ? t("empty_no_match")
+          : t("empty_no_filter", { label: fLabel });
+        $("emptySub").textContent = state.searchQuery
+          ? t("empty_try_search")
+          : t("empty_status_hint");
+        $("resetFilterBtn").style.display = "inline-block";
+      }
+      return;
+    }
+
+    emptyEl.style.display = "none";
+
+    const visibleIds = new Set(visible.map((x) => x.id));
+    for (const [id, rowEl] of state.rowEls.entries()) {
+      if (!visibleIds.has(id)) {
+        rowEl.remove();
+        state.rowEls.delete(id);
+      }
+    }
+
+    visible.forEach((it, idx) => {
+      let rowEl = state.rowEls.get(it.id);
+      if (!rowEl) {
+        rowEl = createRowDOM(it);
+        state.rowEls.set(it.id, rowEl);
+      } else {
+        updateSingleRowDOM(rowEl, it);
+      }
+      const currentChild = listEl.children[idx];
+      if (currentChild !== rowEl) {
+        listEl.insertBefore(rowEl, currentChild || null);
+      }
+    });
+  }
+
+  function renderAll() {
+    renderTopAndBottomBars();
+    renderList();
+  }
+
+  /* ---------------- Context Menu ---------------- */
+  function openContextMenu(x, y, item) {
+    const menu = $("ctxMenu");
+    const entries = [];
+
+    if (item.status === "completed") {
+      entries.push({ label: t("ctx_play"), action: () => api().open_item(item.id, true) });
+      if (item.mode === "video" && item.output_path) {
+        entries.push({ label: t("ctx_attach_sub"), action: () => openAttachSubModal(item) });
+      }
+    }
+    entries.push({ label: t("ctx_explorer"), action: () => api().open_item(item.id, false) });
+
+    if (item.status === "downloading" || item.status === "queued") {
+      entries.push({ label: t("ctx_pause"), action: () => api().pause_item(item.id) });
+    } else if (item.status === "paused" || item.status === "failed") {
+      entries.push({ label: t("ctx_resume"), action: () => api().resume_item(item.id) });
+    }
+
+    entries.push({
+      label: t("ctx_copy"),
+      action: () => {
+        navigator.clipboard.writeText(item.url).catch(() => {});
+        toast(t("copied_link"));
+      },
+    });
+    entries.push({ sep: true });
+    entries.push({ label: t("ctx_remove"), action: () => api().remove_item(item.id, false) });
+    if (item.output_path) {
+      entries.push({
+        label: t("ctx_delete"),
+        danger: true,
+        action: () => api().remove_item(item.id, true),
+      });
+    }
+
+    menu.innerHTML = "";
+    entries.forEach((ent) => {
+      if (ent.sep) {
+        const sep = document.createElement("div");
+        sep.className = "ctx-sep";
+        menu.appendChild(sep);
+        return;
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ctx-item" + (ent.danger ? " danger" : "");
+      b.textContent = ent.label;
+      b.onclick = () => {
+        menu.classList.remove("open");
+        ent.action();
+      };
+      menu.appendChild(b);
+    });
+
+    menu.classList.add("open");
+    const rect = menu.getBoundingClientRect();
+    const posX = Math.min(x, window.innerWidth - rect.width - 8);
+    const posY = Math.min(y, window.innerHeight - rect.height - 8);
+    menu.style.left = `${Math.max(8, posX)}px`;
+    menu.style.top = `${Math.max(8, posY)}px`;
+  }
+
+  function openInputContextMenu(x, y, inputEl) {
+    const menu = $("ctxMenu");
+    const hasVal = !!inputEl.value;
+    const selStart = inputEl.selectionStart ?? 0;
+    const selEnd = inputEl.selectionEnd ?? 0;
+    const hasSel = selEnd > selStart;
+    const isReadOnly = !!inputEl.readOnly || !!inputEl.disabled;
+
+    const entries = [];
+    if (!isReadOnly) {
+      entries.push({
+        label: t("ctx_inp_paste"),
+        action: async () => {
+          let clip = "";
+          try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
+          if (!clip && api()) clip = (await api().read_clipboard()) || "";
+          if (!clip) return;
+          const v = inputEl.value || "";
+          const nextVal = v.slice(0, selStart) + clip + v.slice(selEnd);
+          inputEl.value = nextVal;
+          const caret = selStart + clip.length;
+          try { inputEl.setSelectionRange(caret, caret); } catch (_) {}
+          inputEl.focus();
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+          if (inputEl.id === "urlInput") {
+            state.wantPlaylist = null;
+            const trimmed = inputEl.value.trim();
+            if (/^https?:\/\/\S+\.\S+/i.test(trimmed)) {
+              triggerPreviewFetch();
+            }
+          }
+        },
+      });
+    }
+    if (hasSel) {
+      entries.push({
+        label: t("ctx_inp_copy"),
+        action: () => {
+          const text = inputEl.value.slice(selStart, selEnd);
+          navigator.clipboard.writeText(text).catch(() => {});
+        },
+      });
+      if (!isReadOnly) {
+        entries.push({
+          label: t("ctx_inp_cut"),
+          action: () => {
+            const text = inputEl.value.slice(selStart, selEnd);
+            navigator.clipboard.writeText(text).catch(() => {});
+            inputEl.value = inputEl.value.slice(0, selStart) + inputEl.value.slice(selEnd);
+            try { inputEl.setSelectionRange(selStart, selStart); } catch (_) {}
+            inputEl.focus();
+            inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+          },
+        });
+      }
+    }
+    if (hasVal) {
+      entries.push({
+        label: t("ctx_inp_select_all"),
+        action: () => {
+          inputEl.focus();
+          inputEl.select();
+        },
+      });
+      if (!isReadOnly) {
+        entries.push({ sep: true });
+        entries.push({
+          label: t("ctx_inp_clear"),
+          danger: true,
+          action: () => {
+            inputEl.value = "";
+            inputEl.focus();
+            inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+          },
+        });
+      }
+    }
+    if (entries.length === 0) return;
+
+    menu.innerHTML = "";
+    entries.forEach((ent) => {
+      if (ent.sep) {
+        const sep = document.createElement("div");
+        sep.className = "ctx-sep";
+        menu.appendChild(sep);
+        return;
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ctx-item" + (ent.danger ? " danger" : "");
+      b.textContent = ent.label;
+      b.onclick = () => {
+        menu.classList.remove("open");
+        ent.action();
+      };
+      menu.appendChild(b);
+    });
+
+    menu.classList.add("open");
+    const rect = menu.getBoundingClientRect();
+    const posX = Math.min(x, window.innerWidth - rect.width - 8);
+    const posY = Math.min(y, window.innerHeight - rect.height - 8);
+    menu.style.left = `${Math.max(8, posX)}px`;
+    menu.style.top = `${Math.max(8, posY)}px`;
+  }
+
+  /* ---------------- Smart Duplicate Banner & Playlist Picker ---------------- */
+  function renderDuplicateAndPlaylistUI() {
+    const dup = state.duplicateInfo;
+    const info = state.fetchedInfo;
+    const isPl = !!(info && info.is_playlist);
+
+    const isSubsOnly = state.newMode === "subtitles";
+    $("newModalCard").classList.toggle("modal-wide", isPl);
+    $("plSkipWrap").style.display = isPl ? "inline-flex" : "none";
+    $("chkClipWrap").style.display = (!isPl && !isSubsOnly) ? "inline-flex" : "none";
+    if (isPl || isSubsOnly) {
+      $("chkClip").checked = false;
+      renderClipPanel();
+    }
+    $("newChecksCard").style.display = (isSubsOnly && !isPl) ? "none" : "flex";
+
+    // Switch between Single Video <-> Full Playlist when URL has &list=
+    const switchBtn = $("switchPlaylistModeBtn");
+    if (info && info.has_list_param) {
+      switchBtn.style.display = "inline-flex";
+      switchBtn.textContent = isPl ? t("single_video") : t("load_playlist");
+    } else {
+      switchBtn.style.display = "none";
+    }
+
+    // 1. Single-Video Duplicate Banner (ONLY shown when actually duplicate & not in Subtitles-only mode!)
+    const dupBanner = $("dupBanner");
+    const startBtn = $("startDownloadBtn");
+    if (!isPl && !isSubsOnly && dup && dup.is_duplicate) {
+      dupBanner.classList.add("visible");
+      if (dup.existing_path) {
+        const fname = dup.existing_path.split(/[\\/]/).pop();
+        $("dupTitle").textContent = t("already_downloaded");
+        $("dupSub").textContent = fname;
+        $("dupOpenBtn").style.display = "inline-flex";
+      } else {
+        $("dupTitle").textContent = t("prev_downloaded");
+        $("dupSub").textContent = t("archive_sub");
+        $("dupOpenBtn").style.display = "none";
+      }
+      startBtn.textContent = t("download_again");
+      startBtn.disabled = false;
+      $("newFooterHint").textContent = t("dup_footer_hint");
+    } else {
+      dupBanner.classList.remove("visible");
+      startBtn.textContent = t("start_download");
+      $("newFooterHint").textContent = state.settings && state.settings.turbo_mode !== false
+        ? t("turbo_active_hint")
+        : "";
+    }
+
+    // 2. Interactive Playlist Video Picker
+    const picker = $("playlistPicker");
+    if (!isPl) {
+      picker.classList.remove("visible");
+      startBtn.disabled = false;
+      return;
+    }
+
+    picker.classList.add("visible");
+    const total = state.playlistEntries.length;
+    const selCount = state.selectedIndices.size;
+    const dupCount = state.playlistEntries.filter((e) => e.already_downloaded).length;
+
+    $("plSelectedText").textContent = t("pl_selected", { sel: selCount, tot: total });
+    updateSizeIndicators();
+    if (dupCount > 0) {
+      $("plDupBadge").style.display = "inline-block";
+      $("plDupBadge").textContent = t("pl_downloaded_badge", { n: dupCount });
+      $("plBtnNew").style.display = "inline-flex";
+    } else {
+      $("plDupBadge").style.display = "none";
+      $("plBtnNew").style.display = "none";
+    }
+
+    startBtn.disabled = selCount === 0;
+    if (selCount === 0) {
+      startBtn.textContent = t("select_at_least_1");
+    } else if (state.newMode === "subtitles") {
+      startBtn.textContent = selCount === 1 ? t("dl_1_sub") : t("dl_n_subs", { n: selCount });
+    } else if (state.newMode === "audio") {
+      startBtn.textContent = selCount === 1 ? t("dl_1_audio") : t("dl_n_audio", { n: selCount });
+    } else {
+      startBtn.textContent = selCount === 1 ? t("dl_1_video") : t("dl_n_videos", { n: selCount });
+    }
+
+    renderPlaylistRows();
+  }
+
+  function renderPlaylistRows() {
+    const listEl = $("plList");
+    const q = state.plSearch.trim().toLowerCase();
+    const filtered = state.playlistEntries.filter(
+      (e) => !q || e.title.toLowerCase().includes(q) || String(e.index) === q
+    );
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div style="padding:16px;text-align:center;color:var(--text-subtle);font-size:12px;">No videos match "${escapeHtml(state.plSearch)}"</div>`;
+      return;
+    }
+
+    listEl.innerHTML = "";
+    filtered.forEach((ent, visiblePos) => {
+      const isChecked = state.selectedIndices.has(ent.index);
+      const row = document.createElement("div");
+      row.className = "pl-item" + (isChecked ? " selected" : "");
+      const durStr = formatDuration(ent.duration);
+      const estBytes = estimateDurationBytes(ent.duration, state.newMode, $("formatSelect").value, $("qualitySelect").value);
+      const estStr = estBytes > 0 ? `~${formatBytes(estBytes)}` : "";
+      row.innerHTML = `
+        <input type="checkbox" ${isChecked ? "checked" : ""} tabindex="-1" />
+        <span class="pl-idx">#${String(ent.index).padStart(2, "0")}</span>
+        <span class="pl-title" title="${escapeHtml(ent.title)}">${escapeHtml(ent.title)}</span>
+        ${ent.already_downloaded ? `<span class="pill pill-green">Downloaded</span>` : ""}
+        ${estStr ? `<span class="pl-size">${escapeHtml(estStr)}</span>` : ""}
+        ${durStr ? `<span class="pl-dur">${escapeHtml(durStr)}</span>` : ""}
+      `;
+
+      row.onclick = (ev) => {
+        const targetVal = !state.selectedIndices.has(ent.index);
+        if (ev.shiftKey && state.lastClickedPlPos >= 0 && state.lastClickedPlPos < filtered.length) {
+          const lo = Math.min(state.lastClickedPlPos, visiblePos);
+          const hi = Math.max(state.lastClickedPlPos, visiblePos);
+          for (let i = lo; i <= hi; i++) {
+            const idx = filtered[i].index;
+            if (targetVal) state.selectedIndices.add(idx);
+            else state.selectedIndices.delete(idx);
+          }
+        } else {
+          if (targetVal) state.selectedIndices.add(ent.index);
+          else state.selectedIndices.delete(ent.index);
+        }
+        state.lastClickedPlPos = visiblePos;
+        renderDuplicateAndPlaylistUI();
+      };
+
+      listEl.appendChild(row);
+    });
+  }
+
+  function applyPlaylistRangeSpec(spec) {
+    const clean = (spec || "").trim();
+    if (!clean) return;
+    const validSet = new Set(state.playlistEntries.map((e) => e.index));
+    const next = new Set();
+    clean.split(",").forEach((part) => {
+      const p = part.trim();
+      if (!p) return;
+      if (p.includes("-")) {
+        const [a, b] = p.split("-", 2).map((x) => parseInt(x.trim(), 10));
+        if (!isNaN(a) && !isNaN(b)) {
+          const lo = Math.min(a, b);
+          const hi = Math.max(a, b);
+          for (let k = lo; k <= hi; k++) {
+            if (validSet.has(k)) next.add(k);
+          }
+        }
+      } else {
+        const n = parseInt(p, 10);
+        if (!isNaN(n) && validSet.has(n)) next.add(n);
+      }
+    });
+    if (next.size > 0) {
+      state.selectedIndices = next;
+      renderDuplicateAndPlaylistUI();
+      toast(`Selected ${next.size} videos from range`);
+    }
+  }
+
+  /* ---------------- New Download Modal ---------------- */
+  function parseQualityHeight(label) {
+    if (!label || label === "Best") return 99999;
+    const m = String(label).match(/(\d{3,4})p/i);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  // Realistic average total bitrates (bps) for YouTube duration-based estimation (playlists & audio)
+  const VIDEO_TIER_BPS = {
+    4320: 36_000_000,
+    2160: 16_000_000,
+    1440: 8_500_000,
+    1080: 3_800_000,
+    720: 2_000_000,
+    480: 1_050_000,
+    360: 620_000,
+    240: 320_000,
+    144: 170_000,
+  };
+
+  function estimateDurationBytes(durationSec, mode, fmt, quality) {
+    const dur = Number(durationSec || 0);
+    if (dur <= 0 || mode === "subtitles") return 0;
+    if (mode === "audio") {
+      const f = (fmt || "mp3").toLowerCase();
+      if (f === "wav") return Math.round((1_411_200 / 8) * dur);
+      if (f === "flac") return Math.round((850_000 / 8) * dur);
+      const kbps = parseInt(String(quality || "192k").replace(/[^0-9]/g, ""), 10) || 192;
+      return Math.round(((kbps * 1000) / 8) * dur);
+    }
+    const h = parseQualityHeight(quality);
+    const bps = h === 99999 ? VIDEO_TIER_BPS[1080] : (VIDEO_TIER_BPS[h] || VIDEO_TIER_BPS[1080]);
+    return Math.round((bps / 8) * dur);
+  }
+
+  function parseTimestampSec(raw) {
+    if (!raw || !String(raw).trim()) return null;
+    // Normalize Persian/Arabic digits to ASCII
+    const clean = String(raw)
+      .trim()
+      .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+    const parts = clean.split(":");
+    if (parts.length > 3) return NaN;
+    const nums = parts.map((p) => Number(p.trim()));
+    if (nums.some((n) => isNaN(n) || n < 0)) return NaN;
+    if (nums.length === 1) return nums[0];
+    if (nums.length === 2) return nums[0] * 60 + nums[1];
+    return nums[0] * 3600 + nums[1] * 60 + nums[2];
+  }
+
+  function getActiveClipSpanSec() {
+    const info = state.fetchedInfo;
+    if (!$("chkClip") || !$("chkClip").checked || state.newMode === "subtitles" || (info && info.is_playlist)) {
+      return null;
+    }
+    const s = parseTimestampSec($("clipStartInput").value);
+    const e = parseTimestampSec($("clipEndInput").value);
+    if (isNaN(s) || isNaN(e)) return null;
+    if (s === null && e === null) return null;
+    const startSec = s || 0;
+    const endSec = e !== null ? e : (info && info.duration > 0 ? info.duration : null);
+    if (endSec === null || endSec <= startSec) return null;
+    return endSec - startSec;
+  }
+
+  function renderClipPanel() {
+    const panel = $("newClipPanel");
+    const info = state.fetchedInfo;
+    const isPl = !!(info && info.is_playlist);
+    const enabled = !isPl && state.newMode !== "subtitles" && $("chkClip").checked;
+    panel.classList.toggle("visible", enabled);
+    if (!enabled) {
+      $("clipSummaryBadge").style.display = "none";
+      updateSizeIndicators();
+      return;
+    }
+    if (info && info.duration > 0) {
+      $("clipEndInput").placeholder = formatDuration(info.duration);
+    } else {
+      $("clipEndInput").placeholder = "05:00";
+    }
+    const span = getActiveClipSpanSec();
+    const badge = $("clipSummaryBadge");
+    if (span && span > 0) {
+      const est = getSelectedEstimatedBytes();
+      badge.textContent = est > 0 ? `✂ ${formatDuration(span)} (~${formatBytes(est)})` : `✂ ${formatDuration(span)}`;
+      badge.style.display = "inline-block";
+    } else {
+      badge.style.display = "none";
+    }
+    updateSizeIndicators();
+  }
+
+  function getSelectedEstimatedBytes() {
+    const info = state.fetchedInfo;
+    if (!info || state.newMode === "subtitles") return 0;
+    const fmt = $("formatSelect").value;
+    const qual = $("qualitySelect").value;
+
+    if (info.is_playlist) {
+      let total = 0;
+      state.playlistEntries.forEach((ent) => {
+        if (state.selectedIndices.has(ent.index) && ent.duration > 0) {
+          total += estimateDurationBytes(ent.duration, state.newMode, fmt, qual);
+        }
+      });
+      return total;
+    }
+
+    let fullBytes = 0;
+    if (state.newMode === "video") {
+      if (state.qualitySizes && state.qualitySizes[qual] > 0) {
+        fullBytes = state.qualitySizes[qual];
+      } else {
+        fullBytes = estimateDurationBytes(info.duration, "video", fmt, qual);
+      }
+    } else {
+      fullBytes = estimateDurationBytes(info.duration, "audio", fmt, qual);
+    }
+
+    const clipSpan = getActiveClipSpanSec();
+    if (clipSpan && clipSpan > 0) {
+      if (info.duration > 0 && fullBytes > 0) {
+        return Math.max(50_000, Math.round(fullBytes * Math.min(1, clipSpan / info.duration)));
+      }
+      return estimateDurationBytes(clipSpan, state.newMode, fmt, qual);
+    }
+    return fullBytes;
+  }
+
+  function updateSizeIndicators() {
+    const qBadge = $("qualitySizeBadge");
+    const plBadge = $("plSizeBadge");
+    const warnBanner = $("diskWarnBanner");
+    const warnText = $("diskWarnText");
+    if (!qBadge) return;
+
+    const info = state.fetchedInfo;
+    if (!info || state.newMode === "subtitles") {
+      qBadge.style.display = "none";
+      if (plBadge) plBadge.style.display = "none";
+      if (warnBanner) warnBanner.classList.remove("visible", "danger");
+      return;
+    }
+
+    const totalBytes = getSelectedEstimatedBytes();
+    if (totalBytes > 0) {
+      const label = `~${formatBytes(totalBytes)}`;
+      qBadge.textContent = label;
+      qBadge.style.display = "inline-block";
+      if (plBadge) {
+        if (info.is_playlist && state.selectedIndices.size > 0) {
+          plBadge.textContent = label;
+          plBadge.style.display = "inline-block";
+        } else {
+          plBadge.style.display = "none";
+        }
+      }
+    } else {
+      qBadge.style.display = "none";
+      if (plBadge) plBadge.style.display = "none";
+    }
+
+    // Disk space safety check (warn if estimated size >= 65% of drive free space or leaves < 1.5 GB, danger if >= 95%)
+    if (warnBanner && warnText) {
+      const freeBytes = state.targetDriveFreeBytes || (state.engine && state.engine.disk_free_bytes) || 0;
+      const MIN_HEADROOM = 1.5 * 1024 * 1024 * 1024;
+      if (totalBytes > 0 && freeBytes > 0 && (totalBytes >= freeBytes * 0.65 || (freeBytes - totalBytes) < MIN_HEADROOM)) {
+        const isCritical = totalBytes >= freeBytes * 0.95;
+        warnBanner.classList.add("visible");
+        warnBanner.classList.toggle("danger", isCritical);
+        warnText.textContent = t(isCritical ? "disk_warn_full" : "disk_warn_low", {
+          est: formatBytes(totalBytes),
+          free: formatBytes(freeBytes),
+        });
+      } else {
+        warnBanner.classList.remove("visible", "danger");
+      }
+    }
+  }
+
+  async function refreshTargetDriveFreeSpace() {
+    if (!api()) return;
+    try {
+      const res = await api().get_folder_free_space($("saveDirInput").value.trim());
+      if (res && typeof res.free_bytes === "number") {
+        state.targetDriveFreeBytes = res.free_bytes;
+        updateSizeIndicators();
+      }
+    } catch (_) {}
+  }
+
+  function populateQualityOptions(preferred) {
+    const qualSel = $("qualitySelect");
+    const isAudio = state.newMode === "audio";
+    const isSubsOnly = state.newMode === "subtitles";
+    if (isSubsOnly) {
+      updateSizeIndicators();
+      return;
+    }
+
+    const quals = isAudio
+      ? AUDIO_QUALITIES
+      : (Array.isArray(state.availableQualities) && state.availableQualities.length > 0
+          ? state.availableQualities
+          : VIDEO_QUALITIES);
+
+    const prevVal = preferred || qualSel.value || (state.settings
+      ? (isAudio ? state.settings.default_audio_quality : state.settings.default_video_quality)
+      : (isAudio ? "320k" : "1080p"));
+
+    const info = state.fetchedInfo;
+    const isSingle = !!(info && !info.is_playlist);
+    const fmt = $("formatSelect").value;
+
+    qualSel.innerHTML = quals.map((q) => {
+      let szBytes = 0;
+      if (isSingle) {
+        if (!isAudio && state.qualitySizes && state.qualitySizes[q] > 0) {
+          szBytes = state.qualitySizes[q];
+        } else if (info.duration > 0) {
+          szBytes = estimateDurationBytes(info.duration, isAudio ? "audio" : "video", fmt, q);
+        }
+      }
+      const txt = szBytes > 0 ? `${q}  (~${formatBytes(szBytes)})` : q;
+      return `<option value="${escapeHtml(q)}">${escapeHtml(txt)}</option>`;
+    }).join("");
+
+    if (quals.includes(prevVal)) {
+      qualSel.value = prevVal;
+    } else if (!isAudio && quals.length > 0) {
+      // Pick closest lower-or-equal available quality (e.g. if user wanted 1440p and video max is 1080p -> 1080p)
+      const targetH = parseQualityHeight(prevVal);
+      const numeric = quals.filter((q) => q !== "Best");
+      const pick = numeric.find((q) => parseQualityHeight(q) <= targetH) || numeric[0] || quals[0];
+      qualSel.value = pick;
+    } else if (quals.length > 0) {
+      qualSel.value = quals[0];
+    }
+
+    updateSizeIndicators();
+    if (info && info.is_playlist) {
+      renderPlaylistRows();
+    }
+  }
+
+  function setNewMode(mode) {
+    state.newMode = mode;
+    const isAudio = mode === "audio";
+    const isSubsOnly = mode === "subtitles";
+    $("modeVideoBtn").classList.toggle("active", mode === "video");
+    $("modeAudioBtn").classList.toggle("active", isAudio);
+    $("modeSubsBtn").classList.toggle("active", isSubsOnly);
+
+    const fmtSel = $("formatSelect");
+    const fmts = isSubsOnly ? SUBTITLE_FORMATS : isAudio ? AUDIO_FORMATS : VIDEO_FORMATS;
+
+    $("formatFieldLabel").textContent = isSubsOnly ? t("sub_format") : t("format");
+    $("qualityCol").style.display = isSubsOnly ? "none" : "block";
+    $("formatQualityGrid").style.gridTemplateColumns = isSubsOnly ? "1fr" : "1fr 1fr";
+
+    fmtSel.innerHTML = fmts.map((f) => `<option value="${f.value}">${f.label}</option>`).join("");
+
+    const validValues = fmts.map((f) => f.value);
+    if (isSubsOnly) {
+      const defSub = state.settings && state.settings.default_subtitle_format;
+      fmtSel.value = validValues.includes(defSub) ? defSub : "srt";
+    } else if (state.settings) {
+      fmtSel.value = isAudio
+        ? (validValues.includes(state.settings.default_audio_format) ? state.settings.default_audio_format : "mp3")
+        : (validValues.includes(state.settings.default_video_format) ? state.settings.default_video_format : "mp4");
+    }
+
+    populateQualityOptions(
+      state.settings
+        ? (isAudio ? state.settings.default_audio_quality : state.settings.default_video_quality)
+        : (isAudio ? "320k" : "1080p")
+    );
+
+    $("chkSubsWrap").style.display = isSubsOnly ? "none" : "inline-flex";
+    $("chkThumbWrap").style.display = isSubsOnly ? "none" : "inline-flex";
+    const isPl = !!(state.fetchedInfo && state.fetchedInfo.is_playlist);
+    $("chkClipWrap").style.display = (!isPl && !isSubsOnly) ? "inline-flex" : "none";
+    if (isPl || isSubsOnly) $("chkClip").checked = false;
+    $("newChecksCard").style.display = (isSubsOnly && !isPl) ? "none" : "flex";
+
+    $("chkThumb").checked = isAudio;
+    $("chkSubs").disabled = isAudio;
+    if (isAudio) $("chkSubs").checked = false;
+    if (!state.previewThumbData) {
+      $("previewThumb").innerHTML = getPreviewPlaceholderSvg();
+    }
+    renderDuplicateAndPlaylistUI();
+    renderNewSubPanel();
+    renderClipPanel();
+    recheckLocalDuplicate();
+  }
+
+  /* ---------------- Subtitle Panel Helpers (New Download & Attach Modal) ---------------- */
+  const QUICK_FALLBACK_SUBS = [
+    { code: "fa", name: "Persian (فارسی)", auto: false },
+    { code: "en", name: "English", auto: false },
+    { code: "ar", name: "Arabic (العربية)", auto: false },
+    { code: "tr", name: "Turkish (Türkçe)", auto: false },
+    { code: "de", name: "German", auto: false },
+    { code: "fr", name: "French", auto: false },
+    { code: "es", name: "Spanish", auto: false },
+  ];
+
+  function setSegmentedValue(segId, val) {
+    const seg = $(segId);
+    if (!seg) return;
+    seg.querySelectorAll(".seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.val === val);
+    });
+  }
+
+  function renderSubtitleChips(containerEl, list, selectedSet, searchText, singleOnly, onToggle) {
+    const q = (searchText || "").trim().toLowerCase();
+    const filtered = list.filter(
+      (s) => !q || s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
+    );
+    // Cap initial visible list to 60 items when search is empty so 150 auto-translations stay snappy
+    const visible = q ? filtered.slice(0, 80) : filtered.slice(0, 48);
+
+    if (visible.length === 0) {
+      containerEl.innerHTML = `<span class="hint-text" style="padding:4px 6px;">No matching languages found.</span>`;
+      return;
+    }
+
+    containerEl.innerHTML = "";
+    visible.forEach((sub) => {
+      const isSel = selectedSet.has(sub.code);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sub-chip" + (isSel ? " selected" : "");
+      btn.title = `${sub.name} (${sub.code})${sub.auto ? " — Auto-generated" : ""}`;
+      btn.innerHTML = `<span>${escapeHtml(sub.name)}</span>` + (sub.auto ? `<span class="sub-chip-tag">Auto</span>` : "");
+      btn.onclick = () => {
+        if (singleOnly) {
+          selectedSet.clear();
+          selectedSet.add(sub.code);
+        } else {
+          if (selectedSet.has(sub.code)) selectedSet.delete(sub.code);
+          else selectedSet.add(sub.code);
+        }
+        onToggle();
+      };
+      containerEl.appendChild(btn);
+    });
+  }
+
+  function autoSelectPreferredSubs(availList, preferredCsv, singleOnly) {
+    const sel = new Set();
+    if (!availList || availList.length === 0) return sel;
+    const prefs = (preferredCsv || "fa,en")
+      .split(",")
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean);
+
+    for (const p of prefs) {
+      const match =
+        availList.find((s) => s.code.toLowerCase() === p && !s.auto) ||
+        availList.find((s) => s.code.toLowerCase().startsWith(p + "-") && !s.auto) ||
+        availList.find((s) => s.code.toLowerCase() === p) ||
+        availList.find((s) => s.code.toLowerCase().startsWith(p + "-"));
+      if (match) {
+        sel.add(match.code);
+        if (singleOnly) break;
+      }
+    }
+    if (sel.size === 0 && availList.length > 0) {
+      sel.add(availList[0].code);
+    }
+    return sel;
+  }
+
+  function renderNewSubPanel() {
+    const panel = $("newSubPanel");
+    const isSubsOnly = state.newMode === "subtitles";
+    const enabled = isSubsOnly || (state.newMode === "video" && $("chkSubs").checked);
+    panel.classList.toggle("visible", enabled);
+    if (!enabled) return;
+
+    $("newSubModeRow").style.display = isSubsOnly ? "none" : "flex";
+    $("newSubSourceRow").style.display = isSubsOnly ? "none" : "flex";
+
+    setSegmentedValue("newSubModeSeg", state.newSubMode);
+    setSegmentedValue("newSubSourceSeg", state.newSubSource);
+    setSegmentedValue("newSubFontSeg", state.newSubFontSize);
+
+    const isHard = !isSubsOnly && state.newSubMode === "hard";
+    const isLocal = !isSubsOnly && state.newSubSource === "local";
+
+    // If switched to Hard-sub with >1 selected languages, keep only the first one
+    if (isHard && state.newSubSelected.size > 1) {
+      const first = Array.from(state.newSubSelected)[0];
+      state.newSubSelected = new Set([first]);
+    }
+
+    $("newSubVideoBox").style.display = isLocal ? "none" : "flex";
+    $("newSubLocalBox").style.display = isLocal ? "flex" : "none";
+    $("newSubFontRow").style.display = isHard ? "flex" : "none";
+
+    if (!isLocal) {
+      const hasFetchedSubs = Array.isArray(state.newSubAvailable) && state.newSubAvailable.length > 0;
+      const listToShow = hasFetchedSubs ? state.newSubAvailable : QUICK_FALLBACK_SUBS;
+      if (hasFetchedSubs) {
+        $("newSubCountHint").textContent = `${state.newSubAvailable.length} tracks • ${state.newSubSelected.size} selected`;
+        $("newSubManualLangRow").style.display = "none";
+      } else if (state.fetchedInfo && !state.fetchedInfo.is_playlist && !state.fetchedInfo._quickOnly) {
+        $("newSubCountHint").textContent = isSubsOnly ? "No subtitles found on this video" : "No online subs found — try 'From computer'";
+        $("newSubManualLangRow").style.display = "flex";
+      } else if (state.fetchedInfo && state.fetchedInfo._quickOnly) {
+        $("newSubCountHint").textContent = "Loading video subtitle tracks...";
+        $("newSubManualLangRow").style.display = "flex";
+      } else {
+        $("newSubCountHint").textContent = state.fetchedInfo && state.fetchedInfo.is_playlist
+          ? "Playlist languages"
+          : "Quick pick (or click Preview)";
+        $("newSubManualLangRow").style.display = "flex";
+      }
+      renderSubtitleChips(
+        $("newSubChips"),
+        listToShow,
+        state.newSubSelected,
+        state.newSubSearch,
+        isHard,
+        () => {
+          if (!hasFetchedSubs) {
+            $("newSubManualLangInput").value = Array.from(state.newSubSelected).join(",");
+          }
+          renderNewSubPanel();
+        }
+      );
+    }
+
+    if (isSubsOnly) {
+      $("newSubHint").textContent = t("hint_sub_only");
+    } else if (state.newSubMode === "soft") {
+      $("newSubHint").textContent = t("hint_sub_soft");
+    } else if (state.newSubMode === "hard") {
+      $("newSubHint").textContent = t("hint_sub_hard");
+    } else {
+      $("newSubHint").textContent = t("hint_sub_srt");
+    }
+  }
+
+  function resetPreviewState() {
+    state.fetchedInfo = null;
+    state.duplicateInfo = null;
+    state.wantPlaylist = null;
+    state.previewThumbPath = "";
+    state.previewThumbData = "";
+    state.playlistEntries = [];
+    state.selectedIndices.clear();
+    state.plSearch = "";
+    state.lastClickedPlPos = -1;
+    state.newSubAvailable = [];
+    state.newSubSearch = "";
+    state.availableQualities = [];
+    state.qualitySizes = {};
+    updateSizeIndicators();
+
+    $("plSearchInput").value = "";
+    $("plRangeInput").value = "";
+    $("newSubSearchInput").value = "";
+    $("previewThumb").classList.remove("loading");
+    $("previewThumb").innerHTML = getPreviewPlaceholderSvg();
+    $("previewTitle").textContent = t("preview_idle_title");
+    $("previewMeta").textContent = t("preview_idle_sub");
+    $("inlineSigninBtn").style.display = "none";
+    $("switchPlaylistModeBtn").style.display = "none";
+    $("newModalError").style.display = "none";
+    renderDuplicateAndPlaylistUI();
+    renderNewSubPanel();
+  }
+
+  let bootPromise = null;
+
+  async function openNewModal(initialUrl = "") {
+    if (!state.settings && bootPromise) {
+      await bootPromise;
+    }
+    if (!state.settings) return;
+    resetPreviewState();
+    setNewMode(state.settings.default_mode || "video");
+    $("chkSkip").checked = true;
+    $("chkClip").checked = false;
+    $("clipStartInput").value = "";
+    $("clipEndInput").value = "";
+    renderClipPanel();
+
+    const savedSubMode = state.settings.subtitle_mode || (state.settings.subtitles ? "soft" : "none");
+    state.newSubMode = savedSubMode !== "none" ? savedSubMode : "soft";
+    state.newSubSource = "video";
+    state.newSubFontSize = state.settings.subtitle_font_size || "medium";
+    const prefLangs = (state.settings.subtitle_langs || "en")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    state.newSubSelected = new Set(prefLangs.length ? prefLangs : ["en"]);
+    $("newSubManualLangInput").value = Array.from(state.newSubSelected).join(",");
+    $("newSubFileInput").value = "";
+    $("chkSubs").checked = state.newMode === "video" && savedSubMode !== "none";
+    renderNewSubPanel();
+
+    $("saveDirInput").value = state.settings.download_dir || "";
+    state.targetDriveFreeBytes = (state.engine && state.engine.disk_free_bytes) || 0;
+    refreshTargetDriveFreeSpace();
+
+    // Smart clipboard auto-detect when opening New download without an explicit link
+    let startUrl = (initialUrl || "").trim();
+    let autoFromClip = false;
+    if (!startUrl) {
+      let clip = "";
+      try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
+      if (!clip && api()) {
+        try { clip = (await api().read_clipboard()) || ""; } catch (_) {}
+      }
+      clip = (clip || "").trim();
+      if (/^https?:\/\/\S+\.\S+/i.test(clip) && !/\s/.test(clip)) {
+        startUrl = clip;
+        autoFromClip = true;
+      }
+    }
+
+    $("urlInput").value = startUrl;
+    $("newModal").classList.add("open");
+    setTimeout(() => {
+      $("urlInput").focus();
+      if (autoFromClip) $("urlInput").select();
+    }, 30);
+
+    if (startUrl && /^https?:\/\//i.test(startUrl)) {
+      triggerPreviewFetch();
+    }
+  }
+
+  function closeNewModal() {
+    state.fetchSeq++;
+    $("newModal").classList.remove("open");
+  }
+
+  async function recheckLocalDuplicate() {
+    if (!state.fetchedInfo || !api()) return;
+    const info = state.fetchedInfo;
+    const dup = await api().check_url_duplicate(
+      info.url,
+      info.title,
+      info.id,
+      info.is_playlist,
+      state.playlistEntries,
+      $("saveDirInput").value.trim(),
+      $("formatSelect").value
+    );
+    if (dup) {
+      state.duplicateInfo = dup;
+      if (info.is_playlist && Array.isArray(dup.entries)) {
+        state.playlistEntries = dup.entries;
+      }
+      renderDuplicateAndPlaylistUI();
+    }
+  }
+
+  function applyFetchedPreviewResult(res, url) {
+    state.fetchedInfo = res.info;
+    state.duplicateInfo = res.duplicate || null;
+    state.previewThumbPath = res.thumb_path || state.previewThumbPath;
+    state.previewThumbData = res.thumb_data || state.previewThumbData;
+
+    $("previewTitle").textContent = res.info.title || url;
+    const parts = [];
+    if (res.info.channel) parts.push(res.info.channel);
+    if (res.info.is_playlist) {
+      parts.push(`${t("playlist")} (${res.info.playlist_count})`);
+      state.availableQualities = [];
+      state.qualitySizes = {};
+      state.playlistEntries = Array.isArray(res.info.entries) ? res.info.entries : [];
+      const newOnes = state.playlistEntries.filter((e) => !e.already_downloaded);
+      const toSelect = (newOnes.length > 0 && newOnes.length < state.playlistEntries.length)
+        ? newOnes
+        : state.playlistEntries;
+      state.selectedIndices = new Set(toSelect.map((e) => e.index));
+      $("chkSkip").checked = newOnes.length > 0;
+      populateQualityOptions();
+    } else {
+      state.playlistEntries = [];
+      state.selectedIndices.clear();
+      if (res.info.duration) parts.push(formatDuration(res.info.duration));
+      const availQuals = Array.isArray(res.info.available_qualities) ? res.info.available_qualities : [];
+      state.availableQualities = availQuals;
+      state.qualitySizes = (res.info.quality_sizes && typeof res.info.quality_sizes === "object") ? res.info.quality_sizes : {};
+      populateQualityOptions();
+      const availSubs = Array.isArray(res.info.available_subtitles) ? res.info.available_subtitles : [];
+      state.newSubAvailable = availSubs;
+      if (availSubs.length > 0) {
+        parts.push(`${availSubs.length} subs`);
+        state.newSubSelected = autoSelectPreferredSubs(
+          availSubs,
+          state.settings ? state.settings.subtitle_langs : "fa,en",
+          state.newMode === "video" && state.newSubMode === "hard"
+        );
+      }
+    }
+    $("previewMeta").textContent = parts.join("  •  ") || "Ready to download";
+    if (res.thumb_data) {
+      $("previewThumb").innerHTML = `<img src="${res.thumb_data}" alt="" />`;
+    }
+    renderDuplicateAndPlaylistUI();
+    renderNewSubPanel();
+    renderClipPanel();
+  }
+
+  async function triggerPreviewFetch() {
+    const url = $("urlInput").value.trim();
+    if (!url || !/^https?:\/\//i.test(url) || !api()) return;
+    const seq = ++state.fetchSeq;
+    const saveDir = $("saveDirInput").value.trim();
+    const targetExt = $("formatSelect").value;
+
+    $("fetchInfoBtn").disabled = true;
+    $("fetchInfoBtn").textContent = t("loading");
+    if (!state.fetchedInfo || state.fetchedInfo.url !== url) {
+      state.previewThumbData = "";
+      state.previewThumbPath = "";
+      $("previewThumb").innerHTML = getPreviewPlaceholderSvg();
+    }
+    if (!state.previewThumbData) $("previewThumb").classList.add("loading");
+    $("previewTitle").textContent = t("fetching_info");
+    $("previewMeta").textContent = t("fetching_hint");
+    $("inlineSigninBtn").style.display = "none";
+    $("switchPlaylistModeBtn").style.display = "none";
+
+    try {
+      // Check warm in-memory cache first (<1ms for BOTH single videos AND playlists!)
+      if (state.wantPlaylist === null) {
+        try {
+          const qres = await api().quick_preview_url(url, saveDir, targetExt);
+          if (seq !== state.fetchSeq) return;
+          if (qres && qres.ok && qres.from_cache && qres.info) {
+            if (qres.engine) {
+              Object.assign(state.engine, qres.engine);
+              renderTopAndBottomBars();
+            }
+            applyFetchedPreviewResult(qres, url);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      const res = await api().preview_url(url, state.wantPlaylist, saveDir, targetExt);
+      if (seq !== state.fetchSeq) return;
+      if (res.engine) {
+        Object.assign(state.engine, res.engine);
+        renderTopAndBottomBars();
+      }
+      if (res.ok) {
+        applyFetchedPreviewResult(res, url);
+      } else {
+        state.fetchedInfo = null;
+        state.duplicateInfo = null;
+        state.playlistEntries = [];
+        renderDuplicateAndPlaylistUI();
+        if (res.needs_signin) {
+          $("previewTitle").textContent = "YouTube asked for sign-in (common on VPNs)";
+          $("previewMeta").textContent = "Sign in once with your YouTube account to fix this:";
+          $("inlineSigninBtn").style.display = "inline-flex";
+        } else {
+          $("previewTitle").textContent = "Could not preview link";
+          $("previewMeta").textContent = res.error || "Unknown error";
+        }
+      }
+    } catch (err) {
+      if (seq === state.fetchSeq) {
+        $("previewTitle").textContent = "Could not preview link";
+        $("previewMeta").textContent = String(err);
+      }
+    } finally {
+      if (seq === state.fetchSeq) {
+        $("fetchInfoBtn").disabled = false;
+        $("fetchInfoBtn").textContent = t("preview");
+        $("previewThumb").classList.remove("loading");
+      }
+    }
+  }
+
+  async function submitNewDownload() {
+    const url = $("urlInput").value.trim();
+    const errEl = $("newModalError");
+    if (!/^https?:\/\//i.test(url)) {
+      errEl.textContent = "Please paste a valid link starting with http:// or https://";
+      errEl.style.display = "block";
+      return;
+    }
+    if (!api()) return;
+
+    const isPl = !!(state.fetchedInfo && state.fetchedInfo.is_playlist);
+    if (isPl && state.selectedIndices.size === 0) {
+      errEl.textContent = "Please select at least 1 video from the playlist.";
+      errEl.style.display = "block";
+      return;
+    }
+
+    const isSingleDuplicate = !isPl && !!(state.duplicateInfo && state.duplicateInfo.is_duplicate);
+    let selectedIndicesPayload = null;
+    if (isPl && state.selectedIndices.size < state.playlistEntries.length) {
+      selectedIndicesPayload = Array.from(state.selectedIndices).sort((a, b) => a - b);
+    }
+
+    // If user explicitly picked already-downloaded items in playlist picker while 'Skip' would block all of them, honor their selection!
+    let skipExistingFlag = true;
+    if (isPl) {
+      const anyNewPicked = state.playlistEntries.some((e) => state.selectedIndices.has(e.index) && !e.already_downloaded);
+      skipExistingFlag = anyNewPicked ? $("chkSkip").checked : false;
+    }
+
+    const isSubsOnly = state.newMode === "subtitles";
+    const subsEnabled = isSubsOnly || (state.newMode === "video" && !$("chkSubs").disabled && $("chkSubs").checked);
+    let subLangsStr = "";
+    let subFileStr = "";
+    if (subsEnabled) {
+      if (!isSubsOnly && state.newSubSource === "local") {
+        subFileStr = $("newSubFileInput").value.trim();
+        if (!subFileStr) {
+          errEl.textContent = "Please choose a local subtitle file (.srt, .ass, .vtt) or switch source to 'From video'.";
+          errEl.style.display = "block";
+          return;
+        }
+      } else {
+        const hasFetchedSubs = Array.isArray(state.newSubAvailable) && state.newSubAvailable.length > 0;
+        if (hasFetchedSubs) {
+          subLangsStr = Array.from(state.newSubSelected).join(",");
+        } else {
+          const manualTxt = $("newSubManualLangInput").value.trim();
+          subLangsStr = manualTxt || Array.from(state.newSubSelected).join(",");
+        }
+        if (!subLangsStr) {
+          errEl.textContent = "Please select at least 1 subtitle language.";
+          errEl.style.display = "block";
+          return;
+        }
+      }
+    }
+
+    let clipStartStr = "";
+    let clipEndStr = "";
+    if (!isPl && !isSubsOnly && $("chkClip").checked) {
+      clipStartStr = $("clipStartInput").value.trim();
+      clipEndStr = $("clipEndInput").value.trim();
+      const s = parseTimestampSec(clipStartStr);
+      const e = parseTimestampSec(clipEndStr);
+      if (isNaN(s) || isNaN(e)) {
+        errEl.textContent = t("clip_err_range");
+        errEl.style.display = "block";
+        return;
+      }
+      if (s === null && e === null) {
+        errEl.textContent = t("clip_err_empty");
+        errEl.style.display = "block";
+        return;
+      }
+      if (s !== null && e !== null && e <= s) {
+        errEl.textContent = t("clip_err_range");
+        errEl.style.display = "block";
+        return;
+      }
+    }
+
+    const payload = {
+      url,
+      mode: state.newMode,
+      format: $("formatSelect").value,
+      quality: isSubsOnly ? subLangsStr : $("qualitySelect").value,
+      save_dir: $("saveDirInput").value.trim(),
+      is_playlist: isPl,
+      selected_indices: selectedIndicesPayload,
+      skip_existing: skipExistingFlag,
+      force_overwrite: isSingleDuplicate,
+      subtitles: subsEnabled,
+      subtitle_mode: isSubsOnly ? "separate" : (subsEnabled ? state.newSubMode : "none"),
+      subtitle_source: isSubsOnly ? "video" : state.newSubSource,
+      subtitle_file: subFileStr,
+      subtitle_langs: subLangsStr,
+      subtitle_font_size: state.newSubFontSize,
+      clip_start: clipStartStr,
+      clip_end: clipEndStr,
+      embed_thumbnail: isSubsOnly ? false : $("chkThumb").checked,
+      fetched_info: state.fetchedInfo,
+      preview_thumb_path: state.previewThumbPath,
+    };
+
+    closeNewModal();
+    await api().start_download(payload);
+  }
+
+  /* ---------------- Attach Subtitle Modal (Right-Click on Completed Video) ---------------- */
+  function openAttachSubModal(item) {
+    if (!item || !item.output_path) return;
+    state.attachItem = item;
+    state.attachMode = "soft";
+    state.attachSource = "local";
+    state.attachFontSize = (state.settings && state.settings.subtitle_font_size) || "medium";
+    state.attachSearch = "";
+    if (state.attachFetchedUrl !== item.url) {
+      state.attachAvailable = [];
+      state.attachSelected = new Set();
+      state.attachFetchedUrl = "";
+    }
+
+    $("attachTargetTitle").textContent = item.title || "Video";
+    $("attachTargetFile").textContent = item.output_path;
+    $("attachFileInput").value = "";
+    $("attachSubSearchInput").value = "";
+    $("attachModalError").style.display = "none";
+    $("attachKeepOriginal").checked = false;
+
+    const hasUrl = !!(item.url && /^https?:\/\//i.test(item.url));
+    $("attachSourceVideoBtn").style.display = hasUrl ? "inline-flex" : "none";
+
+    renderAttachSubUI();
+    $("attachSubModal").classList.add("open");
+  }
+
+  function closeAttachSubModal() {
+    $("attachSubModal").classList.remove("open");
+    state.attachItem = null;
+  }
+
+  function renderAttachSubUI() {
+    setSegmentedValue("attachModeSeg", state.attachMode);
+    setSegmentedValue("attachSourceSeg", state.attachSource);
+    setSegmentedValue("attachFontSeg", state.attachFontSize);
+
+    const isHard = state.attachMode === "hard";
+    const isLocal = state.attachSource === "local";
+
+    if (isHard && state.attachSelected.size > 1) {
+      state.attachSelected = new Set([Array.from(state.attachSelected)[0]]);
+    }
+
+    $("attachLocalBox").style.display = isLocal ? "block" : "none";
+    $("attachVideoBox").style.display = isLocal ? "none" : "block";
+    $("attachFontBox").style.display = isHard ? "flex" : "none";
+
+    $("attachModeHint").textContent = isHard ? t("attach_hint_hard") : t("attach_hint_soft");
+    $("attachFooterHint").textContent = isHard ? t("attach_footer_hard") : t("attach_footer_soft");
+
+    if (!isLocal) {
+      if (state.attachAvailable.length > 0) {
+        renderSubtitleChips(
+          $("attachSubChips"),
+          state.attachAvailable,
+          state.attachSelected,
+          state.attachSearch,
+          isHard,
+          () => renderAttachSubUI()
+        );
+        $("attachSubStatusHint").textContent = `${state.attachAvailable.length} subtitles available • ${state.attachSelected.size} selected`;
+      } else {
+        $("attachSubChips").innerHTML = `<span class="hint-text" style="padding:6px;">No subtitles loaded yet.</span>`;
+      }
+    }
+  }
+
+  async function fetchAttachVideoSubtitles() {
+    if (!state.attachItem || !state.attachItem.url || !api()) return;
+    const btn = $("attachFetchSubsBtn");
+    btn.disabled = true;
+    btn.textContent = "Loading...";
+    $("attachSubStatusHint").textContent = "Fetching available subtitles from video link...";
+    $("attachSubChips").innerHTML = `<span class="hint-text" style="padding:6px;">Loading subtitle tracks...</span>`;
+    try {
+      const res = await api().fetch_video_subtitles(state.attachItem.url);
+      if (res && res.ok) {
+        state.attachAvailable = Array.isArray(res.subtitles) ? res.subtitles : [];
+        state.attachFetchedUrl = state.attachItem.url;
+        state.attachSelected = autoSelectPreferredSubs(
+          state.attachAvailable,
+          state.settings ? state.settings.subtitle_langs : "fa,en",
+          state.attachMode === "hard"
+        );
+        if (state.attachAvailable.length === 0) {
+          $("attachSubStatusHint").textContent = "This video has no online subtitles — use 'From computer' instead.";
+        }
+      } else {
+        $("attachSubStatusHint").textContent = (res && res.error) || "Could not fetch subtitles.";
+      }
+    } catch (e) {
+      $("attachSubStatusHint").textContent = String(e);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Reload";
+      renderAttachSubUI();
+    }
+  }
+
+  async function submitAttachSub() {
+    if (!state.attachItem || !api()) return;
+    const errEl = $("attachModalError");
+    errEl.style.display = "none";
+
+    const isLocal = state.attachSource === "local";
+    const subFile = $("attachFileInput").value.trim();
+    const subLangs = Array.from(state.attachSelected).join(",");
+
+    if (isLocal && !subFile) {
+      errEl.textContent = "Please choose a subtitle file (.srt, .ass, or .vtt).";
+      errEl.style.display = "block";
+      return;
+    }
+    if (!isLocal && !subLangs) {
+      errEl.textContent = "Please select a subtitle language from the list.";
+      errEl.style.display = "block";
+      return;
+    }
+
+    const payload = {
+      item_id: state.attachItem.id,
+      subtitle_mode: state.attachMode,
+      subtitle_source: state.attachSource,
+      subtitle_file: subFile,
+      subtitle_langs: subLangs,
+      font_size: state.attachFontSize,
+      keep_original: $("attachKeepOriginal").checked,
+    };
+
+    const res = await api().attach_subtitle_to_item(payload);
+    if (res && res.ok) {
+      closeAttachSubModal();
+      toast(payload.subtitle_mode === "hard" ? "Burning Hard-sub in queue..." : "Embedding Soft-sub...");
+    } else {
+      errEl.textContent = (res && res.error) || "Could not start subtitle task.";
+      errEl.style.display = "block";
+    }
+  }
+
+  /* ---------------- Settings Modal ---------------- */
+  function refreshSettingsAuthAndProxyUI() {
+    const signed = !!state.engine.signed_in;
+    $("ytAuthDot").className = "dot " + (signed ? "dot-green" : "dot-muted");
+    $("ytAuthLabel").textContent = signed ? t("signed_in_yt") : t("not_signed_in");
+    $("ytSigninBtn").style.display = signed ? "none" : "inline-flex";
+    $("ytRefreshBtn").style.display = signed ? "inline-flex" : "none";
+    $("ytSignoutBtn").style.display = signed ? "inline-flex" : "none";
+
+    const pxOn = !!state.engine.proxy_active;
+    $("setProxyDot").className = "dot " + (pxOn ? "dot-green" : "dot-muted");
+    $("setProxyStatus").textContent = pxOn
+      ? t("proxy_active_lbl", { lbl: state.engine.proxy_label })
+      : t("proxy_direct_lbl");
+  }
+
+  function openSettingsModal() {
+    if (!state.settings) return;
+    refreshSettingsAuthAndProxyUI();
+    $("setProxyMode").value = state.settings.proxy_mode || "system";
+    $("setCustomProxy").value = state.settings.custom_proxy || "";
+    $("customProxyRow").style.display = $("setProxyMode").value === "custom" ? "flex" : "none";
+
+    $("cookieSourceSelect").value = state.settings.cookies_source || "none";
+    $("cookieFileInput").value = state.settings.cookies_file || "";
+    $("cookieFileRow").style.display = $("cookieSourceSelect").value === "file" ? "flex" : "none";
+
+    $("setTurboConns").value = String(state.settings.turbo_connections || 8);
+    $("setForceIpv4").checked = state.settings.force_ipv4 !== false;
+    $("setDownloadDir").value = state.settings.download_dir || "";
+    $("setSlowLimit").value = String(Number(state.settings.slow_mode_mbs || 2.0).toFixed(1));
+    $("setConcurrent").value = String(state.settings.max_concurrent || 2);
+    $("setAutoResume").checked = !!state.settings.auto_resume_on_startup;
+    $("setSubLangs").value = state.settings.subtitle_langs || "en";
+    $("setSubFontSize").value = state.settings.subtitle_font_size || "medium";
+
+    $("appVerText").textContent = `MediaDrop v${state.engine.app_version || "1.0.0"}`;
+    $("appUpdateStatusText").style.display = "none";
+    $("openAppUpdateBtn").style.display = "none";
+    $("ytdlpVerText").textContent = `yt-dlp: ${state.engine.ytdlp_ver || "--"}`;
+    $("aria2VerText").textContent = `Aria2c Turbo: ${state.engine.aria2_ok ? state.engine.aria2_ver : "Not found"}`;
+    $("ffmpegVerText").textContent = `FFmpeg: ${state.engine.ffmpeg_ok ? state.engine.ffmpeg_ver : "Not found"}`;
+    $("updateStatusText").style.display = "none";
+    $("settingsModal").classList.add("open");
+  }
+
+  function closeSettingsModal() {
+    $("settingsModal").classList.remove("open");
+  }
+
+  async function saveSettingsFromModal() {
+    if (!api()) return;
+    const patch = {
+      proxy_mode: $("setProxyMode").value,
+      custom_proxy: $("setCustomProxy").value.trim(),
+      cookies_source: $("cookieSourceSelect").value,
+      cookies_file: $("cookieFileInput").value.trim(),
+      turbo_connections: parseInt($("setTurboConns").value, 10) || 8,
+      force_ipv4: $("setForceIpv4").checked,
+      download_dir: $("setDownloadDir").value.trim(),
+      slow_mode_mbs: parseFloat($("setSlowLimit").value) || 2.0,
+      max_concurrent: parseInt($("setConcurrent").value, 10) || 2,
+      auto_resume_on_startup: $("setAutoResume").checked,
+      subtitle_langs: $("setSubLangs").value.trim() || "en",
+      subtitle_font_size: $("setSubFontSize").value || "medium",
+    };
+    closeSettingsModal();
+    await api().update_settings(patch);
+    toast(t("settings_saved"));
+  }
+
+  /* ---------------- Event Wiring ---------------- */
+  function bindEvents() {
+    $("filterBtn").onclick = (e) => {
+      e.stopPropagation();
+      $("filterMenu").classList.toggle("open");
+    };
+
+    document.addEventListener("click", () => {
+      $("filterMenu").classList.remove("open");
+      $("ctxMenu").classList.remove("open");
+    });
+
+    document.addEventListener("contextmenu", (e) => {
+      const target = e.target;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        const tp = (target.type || "text").toLowerCase();
+        if (tp === "text" || tp === "url" || tp === "search" || target.tagName === "TEXTAREA") {
+          e.preventDefault();
+          e.stopPropagation();
+          openInputContextMenu(e.clientX, e.clientY, target);
+        }
+      }
+    });
+
+    $("resetFilterBtn").onclick = () => {
+      state.activeFilter = "all";
+      state.searchQuery = "";
+      $("searchInput").value = "";
+      $("searchClear").style.display = "none";
+      $("searchKbd").style.display = "inline-block";
+      renderAll();
+    };
+
+    $("searchInput").oninput = (e) => {
+      state.searchQuery = e.target.value.trim().toLowerCase();
+      $("searchClear").style.display = state.searchQuery ? "block" : "none";
+      $("searchKbd").style.display = state.searchQuery ? "none" : "inline-block";
+      renderList();
+    };
+
+    $("searchClear").onclick = () => {
+      $("searchInput").value = "";
+      state.searchQuery = "";
+      $("searchClear").style.display = "none";
+      $("searchKbd").style.display = "inline-block";
+      renderList();
+      $("searchInput").focus();
+    };
+
+    $("clearDoneBtn").onclick = () => api() && api().clear_completed();
+    $("langBtn").onclick = () => {
+      const next = currentLang() === "fa" ? "en" : "fa";
+      if (state.settings) state.settings.language = next;
+      applyLanguage(next);
+      renderAll();
+      if (api()) api().update_settings({ language: next });
+      toast(t("lang_switched_toast"));
+    };
+    $("statusPill").onclick = () => openSettingsModal();
+    $("openFolderBtn").onclick = () => api() && api().open_default_folder();
+    $("newDownloadBtn").onclick = () => openNewModal();
+
+    $("resumeAllBtn").onclick = () => api() && api().resume_all();
+    $("dismissBannerBtn").onclick = () => {
+      state.bannerDismissed = true;
+      renderTopAndBottomBars();
+    };
+
+    // Bottom bar toggles
+    $("turboModeToggle").onchange = (e) => {
+      if (api()) api().update_settings({ turbo_mode: e.target.checked });
+      toast(e.target.checked ? t("turbo_on_toast") : t("turbo_off_toast"));
+    };
+    $("slowModeToggle").onchange = (e) => api() && api().update_settings({ slow_mode: e.target.checked });
+    $("unitMbs").onclick = () => api() && api().update_settings({ speed_unit: "MB/s" });
+    $("unitMbps").onclick = () => api() && api().update_settings({ speed_unit: "Mbps" });
+    $("themeBtn").onclick = () => {
+      const next = state.settings && state.settings.theme === "dark" ? "light" : "dark";
+      if (state.settings) state.settings.theme = next;
+      applyTheme(next, true, $("themeBtn"));
+      if (api()) api().update_settings({ theme: next });
+    };
+    $("settingsBtn").onclick = () => openSettingsModal();
+
+    // New Download Modal
+    $("closeNewModal").onclick = closeNewModal;
+    $("cancelNewBtn").onclick = closeNewModal;
+    $("newModal").onclick = (e) => { if (e.target === $("newModal")) closeNewModal(); };
+
+    $("modeVideoBtn").onclick = () => setNewMode("video");
+    $("modeAudioBtn").onclick = () => setNewMode("audio");
+    $("modeSubsBtn").onclick = () => setNewMode("subtitles");
+    $("formatSelect").onchange = () => {
+      populateQualityOptions($("qualitySelect").value);
+      recheckLocalDuplicate();
+    };
+    $("qualitySelect").onchange = () => {
+      updateSizeIndicators();
+      if ($("chkClip").checked) renderClipPanel();
+      if (state.fetchedInfo && state.fetchedInfo.is_playlist) {
+        renderPlaylistRows();
+      }
+    };
+    $("saveDirInput").onchange = () => {
+      refreshTargetDriveFreeSpace();
+      recheckLocalDuplicate();
+    };
+
+    // New Download Subtitle & Clip Panel controls
+    $("chkSubs").onchange = () => renderNewSubPanel();
+    $("chkClip").onchange = () => renderClipPanel();
+    $("clipStartInput").oninput = () => renderClipPanel();
+    $("clipEndInput").oninput = () => renderClipPanel();
+    $("newSubModeSeg").querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        state.newSubMode = b.dataset.val;
+        renderNewSubPanel();
+      };
+    });
+    $("newSubSourceSeg").querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        state.newSubSource = b.dataset.val;
+        renderNewSubPanel();
+      };
+    });
+    $("newSubFontSeg").querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        state.newSubFontSize = b.dataset.val;
+        renderNewSubPanel();
+      };
+    });
+    $("newSubSearchInput").oninput = (e) => {
+      state.newSubSearch = e.target.value;
+      renderNewSubPanel();
+    };
+    $("newSubManualLangInput").oninput = (e) => {
+      const codes = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
+      state.newSubSelected = new Set(codes);
+    };
+    $("newSubBrowseBtn").onclick = async () => {
+      if (!api()) return;
+      const picked = await api().pick_subtitle_file($("saveDirInput").value);
+      if (picked) {
+        $("newSubFileInput").value = picked;
+        $("newModalError").style.display = "none";
+      }
+    };
+
+    // Attach Subtitle Modal controls (right-click on completed video)
+    $("closeAttachSubModal").onclick = closeAttachSubModal;
+    $("cancelAttachSubBtn").onclick = closeAttachSubModal;
+    $("attachSubModal").onclick = (e) => { if (e.target === $("attachSubModal")) closeAttachSubModal(); };
+    $("confirmAttachSubBtn").onclick = submitAttachSub;
+
+    $("attachModeSeg").querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        state.attachMode = b.dataset.val;
+        // Default "keep original" ON for Hard-sub so user never accidentally loses clean video
+        if (state.attachMode === "hard") $("attachKeepOriginal").checked = true;
+        renderAttachSubUI();
+      };
+    });
+    $("attachSourceSeg").querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        state.attachSource = b.dataset.val;
+        renderAttachSubUI();
+        if (state.attachSource === "video" && state.attachAvailable.length === 0) {
+          fetchAttachVideoSubtitles();
+        }
+      };
+    });
+    $("attachFontSeg").querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        state.attachFontSize = b.dataset.val;
+        renderAttachSubUI();
+      };
+    });
+    $("attachSubSearchInput").oninput = (e) => {
+      state.attachSearch = e.target.value;
+      renderAttachSubUI();
+    };
+    $("attachFetchSubsBtn").onclick = fetchAttachVideoSubtitles;
+    $("attachBrowseBtn").onclick = async () => {
+      if (!api()) return;
+      const initDir = state.attachItem ? state.attachItem.save_dir : "";
+      const picked = await api().pick_subtitle_file(initDir);
+      if (picked) {
+        $("attachFileInput").value = picked;
+        $("attachModalError").style.display = "none";
+      }
+    };
+
+    let debounceTimer = null;
+    $("urlInput").oninput = () => {
+      $("newModalError").style.display = "none";
+      state.wantPlaylist = null;
+      clearTimeout(debounceTimer);
+      const val = $("urlInput").value.trim();
+      if (/^https?:\/\/\S+\.\S+/i.test(val)) {
+        debounceTimer = setTimeout(triggerPreviewFetch, 300);
+      }
+    };
+    $("urlInput").onpaste = () => {
+      $("newModalError").style.display = "none";
+      state.wantPlaylist = null;
+      clearTimeout(debounceTimer);
+      setTimeout(() => {
+        const val = $("urlInput").value.trim();
+        if (/^https?:\/\/\S+\.\S+/i.test(val)) {
+          triggerPreviewFetch();
+        }
+      }, 20);
+    };
+    $("urlInput").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitNewDownload();
+      }
+    };
+
+    $("pasteUrlBtn").onclick = async () => {
+      let clip = "";
+      try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
+      if (!clip && api()) clip = (await api().read_clipboard()) || "";
+      clip = clip.trim();
+      if (clip) {
+        state.wantPlaylist = null;
+        $("urlInput").value = clip;
+        triggerPreviewFetch();
+      }
+    };
+
+    $("fetchInfoBtn").onclick = triggerPreviewFetch;
+
+    $("switchPlaylistModeBtn").onclick = () => {
+      const currentlyPl = !!(state.fetchedInfo && state.fetchedInfo.is_playlist);
+      state.wantPlaylist = !currentlyPl;
+      triggerPreviewFetch();
+    };
+
+    $("dupOpenBtn").onclick = () => {
+      if (state.duplicateInfo && state.duplicateInfo.existing_path && api()) {
+        api().open_path(state.duplicateInfo.existing_path, false);
+      }
+    };
+
+    // Playlist Picker Controls
+    $("plBtnAll").onclick = () => {
+      state.selectedIndices = new Set(state.playlistEntries.map((e) => e.index));
+      renderDuplicateAndPlaylistUI();
+    };
+    $("plBtnNone").onclick = () => {
+      state.selectedIndices.clear();
+      renderDuplicateAndPlaylistUI();
+    };
+    $("plBtnInvert").onclick = () => {
+      const next = new Set();
+      state.playlistEntries.forEach((e) => {
+        if (!state.selectedIndices.has(e.index)) next.add(e.index);
+      });
+      state.selectedIndices = next;
+      renderDuplicateAndPlaylistUI();
+    };
+    $("plBtnNew").onclick = () => {
+      state.selectedIndices = new Set(
+        state.playlistEntries.filter((e) => !e.already_downloaded).map((e) => e.index)
+      );
+      renderDuplicateAndPlaylistUI();
+    };
+    $("plSearchInput").oninput = (e) => {
+      state.plSearch = e.target.value;
+      state.lastClickedPlPos = -1;
+      renderPlaylistRows();
+    };
+    $("plApplyRangeBtn").onclick = () => applyPlaylistRangeSpec($("plRangeInput").value);
+    $("plRangeInput").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyPlaylistRangeSpec($("plRangeInput").value);
+      }
+    };
+
+    $("browseSaveDirBtn").onclick = async () => {
+      if (!api()) return;
+      const picked = await api().pick_folder($("saveDirInput").value);
+      if (picked) {
+        $("saveDirInput").value = picked;
+        refreshTargetDriveFreeSpace();
+        recheckLocalDuplicate();
+      }
+    };
+    $("startDownloadBtn").onclick = submitNewDownload;
+
+    $("inlineSigninBtn").onclick = async () => {
+      if (!api()) return;
+      $("inlineSigninBtn").disabled = true;
+      $("inlineSigninBtn").textContent = "Opening YouTube...";
+      const res = await api().youtube_signin(false);
+      $("inlineSigninBtn").disabled = false;
+      $("inlineSigninBtn").textContent = "Sign in to YouTube";
+      if (res && res.ok) {
+        toast("Signed in to YouTube!");
+        triggerPreviewFetch();
+      } else if (res && res.message) {
+        $("previewMeta").textContent = res.message;
+      }
+    };
+
+    // Settings Modal
+    $("closeSettingsModal").onclick = closeSettingsModal;
+    $("cancelSettingsBtn").onclick = closeSettingsModal;
+    $("settingsModal").onclick = (e) => { if (e.target === $("settingsModal")) closeSettingsModal(); };
+    $("saveSettingsBtn").onclick = saveSettingsFromModal;
+
+    $("setProxyMode").onchange = (e) => {
+      $("customProxyRow").style.display = e.target.value === "custom" ? "flex" : "none";
+    };
+    $("refreshProxyBtn").onclick = async () => {
+      if (!api()) return;
+      const eng = await api().refresh_proxy_status();
+      if (eng) {
+        Object.assign(state.engine, eng);
+        refreshSettingsAuthAndProxyUI();
+        renderTopAndBottomBars();
+      }
+    };
+    $("detectV2rayBtn").onclick = async () => {
+      if (!api()) return;
+      const res = await api().detect_v2ray();
+      if (res && res.ok && res.proxy) {
+        $("setCustomProxy").value = res.proxy;
+        toast(`Detected proxy: ${res.proxy}`);
+      } else {
+        toast("No open local v2ray/Clash port found on 127.0.0.1");
+      }
+    };
+
+    $("cookieSourceSelect").onchange = (e) => {
+      $("cookieFileRow").style.display = e.target.value === "file" ? "flex" : "none";
+    };
+    $("pickCookieFileBtn").onclick = async () => {
+      if (!api()) return;
+      const picked = await api().pick_cookie_file();
+      if (picked) $("cookieFileInput").value = picked;
+    };
+    $("browseDefaultDirBtn").onclick = async () => {
+      if (!api()) return;
+      const picked = await api().pick_folder($("setDownloadDir").value);
+      if (picked) $("setDownloadDir").value = picked;
+    };
+
+    const handleSettingsAuth = async (refresh) => {
+      if (!api()) return;
+      const btn = refresh ? $("ytRefreshBtn") : $("ytSigninBtn");
+      const oldTxt = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Waiting...";
+      $("ytAuthHint").textContent = "YouTube window opened — sign in and click Save & Close.";
+      const res = await api().youtube_signin(refresh);
+      btn.disabled = false;
+      btn.textContent = oldTxt;
+      if (res && res.ok) {
+        $("cookieSourceSelect").value = "youtube_signin";
+        $("cookieFileRow").style.display = "none";
+        $("ytAuthHint").textContent = res.message;
+        refreshSettingsAuthAndProxyUI();
+      } else if (res && res.message) {
+        $("ytAuthHint").textContent = res.message;
+      }
+    };
+    $("ytSigninBtn").onclick = () => handleSettingsAuth(false);
+    $("ytRefreshBtn").onclick = () => handleSettingsAuth(true);
+    $("ytSignoutBtn").onclick = async () => {
+      if (!api()) return;
+      await api().youtube_signout();
+      $("cookieSourceSelect").value = "none";
+      $("ytAuthHint").textContent = "Signed out and cleared local YouTube cookies.";
+      refreshSettingsAuthAndProxyUI();
+    };
+
+    let latestReleaseUrl = "";
+    $("checkAppUpdateBtn").onclick = async () => {
+      if (!api()) return;
+      const btn = $("checkAppUpdateBtn");
+      const openBtn = $("openAppUpdateBtn");
+      const st = $("appUpdateStatusText");
+      btn.disabled = true;
+      btn.textContent = t("checking_updates");
+      openBtn.style.display = "none";
+      st.style.display = "block";
+      st.textContent = t("checking_updates");
+      const res = await api().check_app_updates();
+      btn.disabled = false;
+      btn.textContent = t("check_updates");
+      if (res && res.ok) {
+        if (res.has_update) {
+          latestReleaseUrl = res.url || "";
+          st.textContent = t("app_update_avail", { ver: res.latest });
+          openBtn.style.display = "inline-flex";
+        } else {
+          st.textContent = t("app_up_to_date", { ver: res.current || "v1.0.0" });
+        }
+      } else {
+        st.textContent = t("app_update_err", { err: (res && res.error) || "Network error" });
+      }
+    };
+    $("openAppUpdateBtn").onclick = () => {
+      if (latestReleaseUrl && api()) api().open_external_url(latestReleaseUrl);
+    };
+
+    $("updateYtdlpBtn").onclick = async () => {
+      if (!api()) return;
+      const btn = $("updateYtdlpBtn");
+      const st = $("updateStatusText");
+      btn.disabled = true;
+      btn.textContent = "Updating...";
+      st.style.display = "block";
+      st.textContent = "Checking PyPI for latest yt-dlp[default] & curl_cffi...";
+      const res = await api().run_ytdlp_update();
+      btn.disabled = false;
+      btn.textContent = "Update yt-dlp";
+      st.textContent = res ? res.message : "Update finished";
+    };
+
+    // Global Keyboard Shortcuts & Drag-Drop
+    document.addEventListener("keydown", async (e) => {
+      if (e.key === "Escape") {
+        closeNewModal();
+        closeSettingsModal();
+        closeAttachSubModal();
+        $("filterMenu").classList.remove("open");
+        $("ctxMenu").classList.remove("open");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        openNewModal();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        $("searchInput").focus();
+        $("searchInput").select();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+        const tag = (document.activeElement && document.activeElement.tagName) || "";
+        if (tag === "INPUT" || tag === "TEXTAREA") return;
+        let clip = "";
+        try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
+        if (!clip && api()) clip = (await api().read_clipboard()) || "";
+        clip = clip.trim();
+        if (/^https?:\/\//i.test(clip)) {
+          e.preventDefault();
+          openNewModal(clip);
+        }
+      }
+    });
+
+    document.addEventListener("dragover", (e) => e.preventDefault());
+    document.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const text = (e.dataTransfer && e.dataTransfer.getData("text")) || "";
+      if (/^https?:\/\//i.test(text.trim())) {
+        openNewModal(text.trim());
+      }
+    });
+
+    // Periodically refresh live Windows System Proxy indicator every 6s so toggling v2rayN updates badge automatically!
+    setInterval(async () => {
+      if (!api() || document.hidden) return;
+      try {
+        const eng = await api().refresh_proxy_status();
+        if (eng && (eng.proxy_active !== state.engine.proxy_active || eng.proxy_label !== state.engine.proxy_label)) {
+          Object.assign(state.engine, eng);
+          renderTopAndBottomBars();
+        }
+      } catch (_) {}
+    }, 6000);
+  }
+
+  /* ---------------- Python -> JS Push Hook ---------------- */
+  window.__onBackendState = (snapshot) => {
+    if (!snapshot) return;
+    if (snapshot.settings) state.settings = snapshot.settings;
+    if (snapshot.engine) state.engine = snapshot.engine;
+    if (snapshot.items) state.items = snapshot.items;
+    renderAll();
+  };
+
+  window.__onItemPatch = (itemPayload, enginePayload) => {
+    if (enginePayload) Object.assign(state.engine, enginePayload);
+    const idx = state.items.findIndex((x) => x.id === itemPayload.id);
+    if (idx >= 0) {
+      state.items[idx] = itemPayload;
+      const rowEl = state.rowEls.get(itemPayload.id);
+      if (
+        rowEl &&
+        matchesFilter(itemPayload, state.activeFilter) &&
+        matchesSearch(itemPayload, state.searchQuery)
+      ) {
+        updateSingleRowDOM(rowEl, itemPayload);
+        renderTopAndBottomBars();
+        return;
+      }
+    } else {
+      state.items.unshift(itemPayload);
+    }
+    renderAll();
+  };
+
+  async function boot() {
+    bindEvents();
+    const waitReady = () =>
+      new Promise((resolve) => {
+        if (api()) return resolve();
+        window.addEventListener("pywebviewready", () => resolve(), { once: true });
+      });
+    await waitReady();
+    const snap = await api().get_initial_state();
+    window.__onBackendState(snap);
+  }
+
+  bootPromise = boot();
+})();
