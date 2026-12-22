@@ -953,8 +953,22 @@ def _fetch_youtube_watch_fast(
     if not isinstance(player_resp, dict):
         return None
 
-    play_status = str((player_resp.get("playabilityStatus") or {}).get("status") or "").upper()
+    play_info = player_resp.get("playabilityStatus") or {}
+    play_status = str(play_info.get("status") or "").upper()
     if play_status != "OK":
+        reason = str(play_info.get("reason") or "").strip()
+        if not reason:
+            err_screen = ((play_info.get("errorScreen") or {}).get("playerErrorMessageRenderer") or {})
+            r_obj = err_screen.get("reason") or {}
+            if isinstance(r_obj, dict):
+                reason = str(r_obj.get("simpleText") or "".join(
+                    str(x.get("text") or "") for x in (r_obj.get("runs") or []) if isinstance(x, dict)
+                )).strip()
+        low_r = reason.lower()
+        if play_status == "LOGIN_REQUIRED" or any(
+            tok in low_r for tok in ("sign in", "not a bot", "confirm you", "login")
+        ):
+            raise RuntimeError(reason or "Sign in to confirm you're not a bot")
         return None
 
     vd = player_resp.get("videoDetails") or {}
@@ -1048,13 +1062,28 @@ def fetch_info(
 
     import yt_dlp
 
+    is_playlist_req = (not noplaylist) and (has_list_param or "/playlist?" in url.lower())
+    collected_errors: list[str] = []
+
+    class _PreviewErrLogger:
+        def debug(self, _msg: str) -> None:
+            pass
+
+        def warning(self, _msg: str) -> None:
+            pass
+
+        def error(self, msg: str) -> None:
+            if msg:
+                collected_errors.append(str(msg).strip())
+
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
+        "logger": _PreviewErrLogger(),
         "skip_download": True,
         "extract_flat": "in_playlist",
         "noplaylist": noplaylist,
-        "ignoreerrors": not noplaylist,
+        "ignoreerrors": is_playlist_req,
         "socket_timeout": 18,
         "js_runtimes": {"node": {}, "deno": {}},
         # Skip heavy DASH/HLS manifest fetches during preview — keeps 100% of subtitles & metadata!
@@ -1068,6 +1097,8 @@ def fetch_info(
         jar = getattr(ydl, "cookiejar", None)
 
     if not info:
+        if collected_errors:
+            raise ValueError(collected_errors[-1])
         raise ValueError("Could not read media info from this link.")
 
     is_playlist = info.get("_type") == "playlist" or "entries" in info

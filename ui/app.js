@@ -94,6 +94,11 @@
       fetching_info: "Fetching media info...",
       fetching_hint: "You can also click Start download immediately without waiting.",
       signin_yt: "Sign in to YouTube",
+      opening_yt: "Opening YouTube...",
+      signed_in_toast: "Signed in to YouTube!",
+      yt_signin_needed_title: "YouTube sign-in required (common on VPNs)",
+      yt_signin_needed_sub: "YouTube asked to verify you're not a bot. Sign in once with your YouTube account to unlock previews & downloads:",
+      preview_failed_title: "Could not preview link",
       load_playlist: "Load full playlist",
       single_video: "Single video only",
       already_downloaded: "Already downloaded",
@@ -285,6 +290,11 @@
       fetching_info: "در حال دریافت اطلاعات...",
       fetching_hint: "بدون صبر کردن هم می‌توانید دکمه شروع دانلود را بزنید.",
       signin_yt: "ورود به حساب یوتیوب",
+      opening_yt: "در حال باز کردن یوتیوب...",
+      signed_in_toast: "ورود به حساب یوتیوب انجام شد!",
+      yt_signin_needed_title: "نیاز به ورود به حساب یوتیوب (معمول روی VPN)",
+      yt_signin_needed_sub: "یوتیوب برای اطمینان از ربات نبودن، ورود به اکانت می‌خواهد. یک‌بار وارد شوید تا پیش‌نمایش و دانلود باز شود:",
+      preview_failed_title: "خطا در پیش‌نمایش لینک",
       load_playlist: "نمایش کل پلی‌لیست",
       single_video: "فقط همین ویدیو",
       already_downloaded: "قبلاً دانلود شده",
@@ -2084,11 +2094,12 @@
         state.playlistEntries = [];
         renderDuplicateAndPlaylistUI();
         if (res.needs_signin) {
-          $("previewTitle").textContent = "YouTube asked for sign-in (common on VPNs)";
-          $("previewMeta").textContent = "Sign in once with your YouTube account to fix this:";
+          $("previewTitle").textContent = t("yt_signin_needed_title");
+          $("previewMeta").textContent = t("yt_signin_needed_sub");
+          $("inlineSigninBtn").textContent = t("signin_yt");
           $("inlineSigninBtn").style.display = "inline-flex";
         } else {
-          $("previewTitle").textContent = "Could not preview link";
+          $("previewTitle").textContent = t("preview_failed_title");
           $("previewMeta").textContent = res.error || "Unknown error";
         }
       }
@@ -2723,12 +2734,12 @@
     $("inlineSigninBtn").onclick = async () => {
       if (!api()) return;
       $("inlineSigninBtn").disabled = true;
-      $("inlineSigninBtn").textContent = "Opening YouTube...";
+      $("inlineSigninBtn").textContent = t("opening_yt");
       const res = await api().youtube_signin(false);
       $("inlineSigninBtn").disabled = false;
-      $("inlineSigninBtn").textContent = "Sign in to YouTube";
+      $("inlineSigninBtn").textContent = t("signin_yt");
       if (res && res.ok) {
-        toast("Signed in to YouTube!");
+        toast(t("signed_in_toast"));
         triggerPreviewFetch();
       } else if (res && res.message) {
         $("previewMeta").textContent = res.message;

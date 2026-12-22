@@ -698,7 +698,17 @@ class MediaDropController:
             msg = str(exc).splitlines()[0] if str(exc) else "Could not read link"
             low = msg.lower()
             needs_signin = any(
-                tok in low for tok in ("not a bot", "sign in", "login", "failed to extract any player response")
+                tok in low
+                for tok in (
+                    "not a bot",
+                    "sign in",
+                    "sign-in",
+                    "confirm you",
+                    "login",
+                    "cookies",
+                    "age-restricted",
+                    "failed to extract any player response",
+                )
             )
             return {
                 "ok": False,
