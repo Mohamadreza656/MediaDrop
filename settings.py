@@ -18,18 +18,20 @@ BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
 def _resolve_data_dir() -> Path:
-    """Writable user data dir: portable folder next to exe, or %LOCALAPPDATA%\\MediaDrop if installed in Program Files."""
+    """Writable user data dir: project dir in dev mode, or %LOCALAPPDATA%\\MediaDrop when frozen (avoids cluttering Desktop/Downloads and preserves settings when moving the .exe). Place a 'portable.txt' file next to MediaDrop.exe to force side-by-side storage."""
     base = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent
     if IS_FROZEN:
-        probe = base / ".mediadrop_write_test"
-        try:
-            probe.write_text("ok", encoding="utf-8")
-            probe.unlink(missing_ok=True)
-            return base
-        except OSError:
-            local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "MediaDrop"
-            local_app.mkdir(parents=True, exist_ok=True)
-            return local_app
+        if (base / "portable.txt").exists():
+            probe = base / ".mediadrop_write_test"
+            try:
+                probe.write_text("ok", encoding="utf-8")
+                probe.unlink(missing_ok=True)
+                return base
+            except OSError:
+                pass
+        local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "MediaDrop"
+        local_app.mkdir(parents=True, exist_ok=True)
+        return local_app
     return base
 
 
