@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from proxy_helper import ResolvedProxy, resolve_proxy
-from settings import APP_DIR, THUMBS_DIR, YOUTUBE_COOKIES_PATH
+from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, THUMBS_DIR, YOUTUBE_COOKIES_PATH
 from subtitle_helper import (
     SubtitleCancelled,
     burn_hard_subtitle,
@@ -324,9 +324,10 @@ class MediaInfo:
 
 
 def find_ffmpeg() -> str | None:
-    for candidate in (APP_DIR / "bin" / "ffmpeg.exe", APP_DIR / "ffmpeg.exe"):
-        if candidate.is_file():
-            return str(candidate)
+    for base in (BUNDLE_DIR, APP_DIR):
+        for candidate in (base / "bin" / "ffmpeg.exe", base / "ffmpeg.exe"):
+            if candidate.is_file():
+                return str(candidate)
     return shutil.which("ffmpeg")
 
 
@@ -351,9 +352,10 @@ def check_ffmpeg() -> tuple[bool, str]:
 
 
 def find_aria2c() -> str | None:
-    for candidate in (APP_DIR / "bin" / "aria2c.exe", APP_DIR / "aria2c.exe"):
-        if candidate.is_file():
-            return str(candidate)
+    for base in (BUNDLE_DIR, APP_DIR):
+        for candidate in (base / "bin" / "aria2c.exe", base / "aria2c.exe"):
+            if candidate.is_file():
+                return str(candidate)
     return shutil.which("aria2c")
 
 
@@ -387,6 +389,8 @@ def get_ytdlp_version() -> str:
 
 
 def update_ytdlp(proxy_url: str = "") -> tuple[bool, str]:
+    if IS_FROZEN:
+        return False, "Standalone .exe uses bundled yt-dlp. Click 'Check for updates' above for newer app releases."
     try:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         cmd = [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp[default]", "curl_cffi"]

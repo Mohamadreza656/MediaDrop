@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from settings import APP_DIR, WEBVIEW_PROFILE_DIR, YOUTUBE_COOKIES_PATH
+from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, WEBVIEW_PROFILE_DIR, YOUTUBE_COOKIES_PATH
 
 YOUTUBE_SIGNIN_COMPLETE_URL = (
     "https://www.youtube.com/signin"
@@ -181,15 +181,25 @@ def sign_out(
 
 def launch_signin_process(refresh_only: bool = False) -> tuple[bool, str]:
     """Launch the native WebView2 sign-in window in its own process and wait for completion."""
-    script_path = APP_DIR / "youtube_auth.py"
-    cmd = [
-        sys.executable,
-        str(script_path),
-        "--out",
-        str(YOUTUBE_COOKIES_PATH),
-        "--storage",
-        str(WEBVIEW_PROFILE_DIR),
-    ]
+    if IS_FROZEN:
+        cmd = [
+            sys.executable,
+            "--youtube-signin",
+            "--out",
+            str(YOUTUBE_COOKIES_PATH),
+            "--storage",
+            str(WEBVIEW_PROFILE_DIR),
+        ]
+    else:
+        script_path = BUNDLE_DIR / "youtube_auth.py"
+        cmd = [
+            sys.executable,
+            str(script_path),
+            "--out",
+            str(YOUTUBE_COOKIES_PATH),
+            "--storage",
+            str(WEBVIEW_PROFILE_DIR),
+        ]
     if refresh_only:
         cmd.append("--refresh")
 
@@ -272,7 +282,7 @@ def _run_native_webview_signin(
         form.StartPosition = WinForms.FormStartPosition.CenterScreen
         form.BackColor = Color.White
 
-        ico_path = APP_DIR / "assets" / "mediadrop.ico"
+        ico_path = BUNDLE_DIR / "assets" / "mediadrop.ico"
         if ico_path.is_file():
             try:
                 form.Icon = Icon(str(ico_path))
@@ -515,13 +525,13 @@ def _run_native_webview_signin(
     return 0 if result_state["saved"] else 2
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="MediaDrop local YouTube sign-in helper")
     parser.add_argument("--out", default=str(YOUTUBE_COOKIES_PATH))
     parser.add_argument("--storage", default=str(WEBVIEW_PROFILE_DIR))
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--smoke-close-ms", type=int, default=0, help=argparse.SUPPRESS)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     return _run_native_webview_signin(
         Path(args.out),
         Path(args.storage),

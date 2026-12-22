@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,28 @@ from typing import Any
 APP_VERSION = "1.0.0"
 GITHUB_REPO = "Mohamadreza656/MediaDrop"
 
-APP_DIR = Path(__file__).resolve().parent
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+# Read-only bundled resources (ui/, assets/, bin/) live in _MEIPASS when frozen
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+
+
+def _resolve_data_dir() -> Path:
+    """Writable user data dir: portable folder next to exe, or %LOCALAPPDATA%\\MediaDrop if installed in Program Files."""
+    base = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent
+    if IS_FROZEN:
+        probe = base / ".mediadrop_write_test"
+        try:
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return base
+        except OSError:
+            local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "MediaDrop"
+            local_app.mkdir(parents=True, exist_ok=True)
+            return local_app
+    return base
+
+
+APP_DIR = _resolve_data_dir()
 CONFIG_PATH = APP_DIR / "config.json"
 CACHE_DIR = APP_DIR / ".cache"
 THUMBS_DIR = CACHE_DIR / "thumbs"

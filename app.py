@@ -41,7 +41,7 @@ from downloader import (
 )
 from history_store import DownloadItem, HistoryStore
 from proxy_helper import ResolvedProxy, detect_local_v2ray_proxy, resolve_proxy
-from settings import APP_DIR, APP_VERSION, CACHE_DIR, GITHUB_REPO, AppSettings, load_settings, save_settings
+from settings import APP_DIR, APP_VERSION, BUNDLE_DIR, CACHE_DIR, GITHUB_REPO, AppSettings, load_settings, save_settings
 from subtitle_helper import (
     SubtitleCancelled,
     burn_hard_subtitle,
@@ -50,9 +50,9 @@ from subtitle_helper import (
 )
 from youtube_auth import is_signed_in, launch_signin_process, sign_out
 
-UI_DIR = APP_DIR / "ui"
-ICON_PATH = APP_DIR / "assets" / "mediadrop.ico"
-VAZIRMATN_FONT_PATH = APP_DIR / "assets" / "fonts" / "Vazirmatn.woff2"
+UI_DIR = BUNDLE_DIR / "ui"
+ICON_PATH = BUNDLE_DIR / "assets" / "mediadrop.ico"
+VAZIRMATN_FONT_PATH = BUNDLE_DIR / "assets" / "fonts" / "Vazirmatn.woff2"
 MAIN_WEBVIEW_STORAGE = CACHE_DIR / "ui_storage"
 
 
@@ -1294,6 +1294,14 @@ def apply_win32_window_icon(window: webview.Window, icon_path: Path) -> None:
 
 
 def main() -> None:
+    import sys
+
+    # Internal child-process dispatch for YouTube Sign-In inside standalone MediaDrop.exe
+    if len(sys.argv) >= 2 and sys.argv[1] == "--youtube-signin":
+        from youtube_auth import main as yt_auth_main
+
+        raise SystemExit(yt_auth_main(sys.argv[2:]))
+
     set_windows_app_id()
     parser = argparse.ArgumentParser(description="MediaDrop Desktop Downloader")
     parser.add_argument("--smoke-screenshot", default="", help=argparse.SUPPRESS)
