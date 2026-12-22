@@ -553,6 +553,7 @@
     lastClickedPlPos: -1,
     fetchSeq: 0,
     rowEls: new Map(),
+    pendingToggleIds: new Set(),
     // New Download subtitle picker state
     newSubMode: "soft",       // "soft" | "hard" | "separate"
     newSubSource: "video",    // "video" | "local"
@@ -970,9 +971,32 @@
       e.stopPropagation();
       const cur = state.items.find((x) => x.id === it.id);
       if (!cur || !api()) return;
-      if (cur.status === "downloading" || cur.status === "queued") api().pause_item(cur.id);
-      else if (cur.status === "paused" || cur.status === "failed") api().resume_item(cur.id);
-      else api().open_item(cur.id, false);
+      if (cur.status === "completed") {
+        api().open_item(cur.id, false);
+        return;
+      }
+      if (state.pendingToggleIds.has(cur.id)) return;
+      state.pendingToggleIds.add(cur.id);
+      setTimeout(() => state.pendingToggleIds.delete(cur.id), 350);
+
+      if (cur.status === "downloading" || cur.status === "queued") {
+        // 0ms optimistic Pause UI update so user gets immediate tactile confirmation on single click!
+        cur.status = "paused";
+        cur.speed_bps = 0;
+        cur.eta = null;
+        cur.status_detail = t("paused_resume");
+        updateSingleRowDOM(el, cur);
+        renderTopAndBottomBars();
+        api().pause_item(cur.id);
+      } else if (cur.status === "paused" || cur.status === "failed") {
+        // 0ms optimistic Resume UI update!
+        cur.status = "downloading";
+        cur.error_message = "";
+        cur.status_detail = "Resuming...";
+        updateSingleRowDOM(el, cur);
+        renderTopAndBottomBars();
+        api().resume_item(cur.id);
+      }
     };
 
     el.querySelector(".act-remove").onclick = (e) => {

@@ -25,6 +25,7 @@ from downloader import (
     check_aria2c,
     check_duplicate_status,
     check_ffmpeg,
+    clear_turbo_stream_cache,
     compress_playlist_indices,
     count_playlist_items_spec,
     download_media,
@@ -555,6 +556,7 @@ class MediaDropController:
         save_settings(self._settings)
         if patch and any(k in patch for k in ("proxy_mode", "custom_proxy", "cookies_source", "cookies_file")):
             self._preview_cache.clear()
+            clear_turbo_stream_cache()
         self._ffmpeg_ok, self._ffmpeg_ver = check_ffmpeg()
         self._aria2_ok, self._aria2_ver = check_aria2c()
         self._ytdlp_ver = get_ytdlp_version()
@@ -711,12 +713,14 @@ class MediaDropController:
             self._settings.cookies_source = "youtube_signin"
             save_settings(self._settings)
             self._preview_cache.clear()
+            clear_turbo_stream_cache()
         self._push_full_state()
         return {"ok": ok, "message": msg}
 
     def youtube_signout(self) -> dict[str, Any]:
         sign_out()
         self._preview_cache.clear()
+        clear_turbo_stream_cache()
         if self._settings.cookies_source == "youtube_signin":
             self._settings.cookies_source = "none"
             save_settings(self._settings)
@@ -921,7 +925,11 @@ class MediaDropController:
         if ctrl:
             pause_ev, _cancel_ev = ctrl
             pause_ev.set()
-            item.status_detail = "Pausing..."
+            item.status = "paused"
+            item.speed_bps = 0.0
+            item.eta = None
+            item.status_detail = "Paused — ready to resume"
+            self._store.save()
             self._push_item_patch(item_id)
         elif item.status == "queued":
             item.status = "paused"
@@ -933,6 +941,10 @@ class MediaDropController:
         item = self._store.get(item_id)
         if not item:
             return
+        # If the previous pause worker is still finishing its ~50ms aria2 shutdown, wait briefly before restarting
+        old_thread = self._active_threads.get(item_id)
+        if old_thread is not None and old_thread.is_alive():
+            old_thread.join(timeout=1.5)
         if item.status in ("paused", "failed"):
             item.status = "queued"
             item.error_message = ""
@@ -1037,6 +1049,7 @@ class MediaDropController:
                 live_px = self._current_proxy()
                 selected_total = count_playlist_items_spec(item.playlist_items) if item.is_playlist else 0
 
+                is_resuming = (item.downloaded_bytes > 0) or (item.progress > 0.1)
                 ydl_opts = build_ydl_options(
                     save_dir=item.save_dir,
                     mode=item.mode,
@@ -1046,6 +1059,7 @@ class MediaDropController:
                     playlist_items=item.playlist_items,
                     skip_existing=item.skip_existing,
                     force_overwrite=item.force_overwrite,
+                    is_resuming=is_resuming,
                     subtitles=item.subtitles,
                     subtitle_langs=item.subtitle_langs or self._settings.subtitle_langs,
                     subtitle_mode=item.subtitle_mode or ("separate" if item.subtitles else "none"),
@@ -1066,6 +1080,8 @@ class MediaDropController:
                 )
 
                 def on_progress(data: dict[str, Any]) -> None:
+                    if pause_event.is_set() or cancel_event.is_set():
+                        return
                     ev = data.get("event")
                     if ev == "meta":
                         if data.get("title") and (item.title == item.url or item.title == "Fetching info..."):
@@ -1161,11 +1177,13 @@ class MediaDropController:
                 self._store.save()
 
             except DownloadPaused:
-                item.status = "paused"
-                item.speed_bps = 0.0
-                item.eta = None
-                item.status_detail = "Paused — ready to resume"
-                self._store.save()
+                # Only mark paused if user hasn't already clicked Resume again
+                if self._active_controls.get(item_id) == (pause_event, cancel_event):
+                    item.status = "paused"
+                    item.speed_bps = 0.0
+                    item.eta = None
+                    item.status_detail = "Paused — ready to resume"
+                    self._store.save()
 
             except DownloadCancelled:
                 pass
@@ -1180,8 +1198,9 @@ class MediaDropController:
                 self._store.save()
 
             finally:
-                self._active_controls.pop(item_id, None)
-                self._active_threads.pop(item_id, None)
+                if self._active_controls.get(item_id) == (pause_event, cancel_event):
+                    self._active_controls.pop(item_id, None)
+                    self._active_threads.pop(item_id, None)
                 if not self._closing:
                     self._push_item_patch(item_id, include_engine=True)
                     self._kick_queue()
@@ -1222,7 +1241,7 @@ class MediaDropController:
         for pause_ev, _cancel_ev in list(self._active_controls.values()):
             pause_ev.set()
         for t in list(self._active_threads.values()):
-            t.join(timeout=0.8)
+            t.join(timeout=2.8)
         self._store.mark_active_as_paused()
         save_settings(self._settings)
 

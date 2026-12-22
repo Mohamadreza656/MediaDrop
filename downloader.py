@@ -1147,6 +1147,7 @@ def build_ydl_options(
     playlist_items: str = "",
     skip_existing: bool = True,
     force_overwrite: bool = False,
+    is_resuming: bool = False,
     subtitles: bool = False,
     subtitle_langs: str = "en",
     subtitle_mode: str = "none",
@@ -1216,7 +1217,7 @@ def build_ydl_options(
         "ignoreerrors": bool(is_playlist),
         "continuedl": True,
         "nopart": False,
-        "overwrites": bool(force_overwrite),
+        "overwrites": bool(force_overwrite and not is_resuming),
         "concurrent_fragment_downloads": conns if turbo_mode else 4,
         "http_chunk_size": 10 * 1024 * 1024,
         "retries": 10,
@@ -1241,6 +1242,7 @@ def build_ydl_options(
         "_md_is_playlist": is_playlist,
         "_md_skip_existing": skip_existing,
         "_md_force_overwrite": force_overwrite,
+        "_md_is_resuming": is_resuming,
         "_md_subtitles": has_subs,
         "_md_subtitle_mode": sub_mode,
         "_md_subtitle_source": sub_source,
@@ -1380,12 +1382,40 @@ def _cleanup_part_files(paths: list[Path]) -> None:
                 pass
 
 
+# In-memory cache of resolved direct stream URLs (YouTube URLs stay valid ~6h via `expire=`) for instant <0.2s Resume!
+_TURBO_STREAM_CACHE: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+
+
+def clear_turbo_stream_cache() -> None:
+    _TURBO_STREAM_CACHE.clear()
+
+
+def _min_stream_expiry(streams: list[dict[str, Any]]) -> float:
+    """Read YouTube `expire=` epoch from stream URLs (fallback: 2 hours from now)."""
+    import urllib.parse
+
+    fallback = time.time() + 7200.0
+    exps: list[float] = []
+    for st in streams:
+        u = str(st.get("url") or "")
+        if "expire=" in u:
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+                val = qs.get("expire")
+                if val and val[0].isdigit():
+                    exps.append(float(val[0]))
+            except Exception:
+                pass
+    return min(exps) if exps else fallback
+
+
 def _try_turbo_aria2_download(
     url: str,
     raw_opts: dict[str, Any],
     pause_event: threading.Event,
     cancel_event: threading.Event,
     on_progress: Callable[[dict[str, Any]], None],
+    _allow_cache: bool = True,
 ) -> str | None:
     """Download video & audio streams concurrently via aria2c JSON-RPC and mux with FFmpeg -c copy in <1s.
 
@@ -1399,6 +1429,10 @@ def _try_turbo_aria2_download(
     is_playlist = bool(raw_opts.get("_md_is_playlist"))
     mode = str(raw_opts.get("_md_mode") or "video")
     fmt = str(raw_opts.get("_md_fmt") or "mp4")
+    quality = str(raw_opts.get("_md_quality") or "1080p")
+    save_dir = str(raw_opts.get("_md_save_dir") or "")
+    skip_existing = bool(raw_opts.get("_md_skip_existing", True))
+    force_overwrite = bool(raw_opts.get("_md_force_overwrite", False))
     sub_mode = str(raw_opts.get("_md_subtitle_mode") or "none").lower()
     sub_source = str(raw_opts.get("_md_subtitle_source") or "video").lower()
     sub_file = str(raw_opts.get("_md_subtitle_file") or "")
@@ -1418,59 +1452,82 @@ def _try_turbo_aria2_download(
     if proxy and proxy.active and proxy.is_socks_only and not proxy.aria2_proxy:
         return None
 
-    import yt_dlp
+    cache_key = (url.strip(), mode, fmt, quality, save_dir)
+    used_cache = False
+    cached = _TURBO_STREAM_CACHE.get(cache_key) if _allow_cache else None
 
-    extract_opts = {k: v for k, v in raw_opts.items() if not k.startswith("_md_")}
-    extract_opts["skip_download"] = True
+    if cached and time.time() < float(cached.get("expire_ts", 0.0)) - 600.0:
+        used_cache = True
+        info = cached["info"]
+        vid_id = cached["vid_id"]
+        extractor = cached["extractor"]
+        final_output = cached["final_output"]
+        streams = cached["streams"]
+        cookiejar = cached["cookiejar"]
+    else:
+        import yt_dlp
 
-    with yt_dlp.YoutubeDL(extract_opts) as ydl:
-        info = ydl.extract_info(url, download=False, process=True)
-        if not info or info.get("_type") == "playlist" or "entries" in info:
-            return None
+        extract_opts = {k: v for k, v in raw_opts.items() if not k.startswith("_md_")}
+        extract_opts["skip_download"] = True
+        extract_opts["logger"] = _YdlLogger(pause_event, cancel_event, lambda: None, lambda _m: None)
 
-        vid_id = str(info.get("id") or "")
-        extractor = str(info.get("extractor_key") or info.get("extractor") or "youtube").lower()
-        save_dir = str(raw_opts.get("_md_save_dir") or "")
-        skip_existing = bool(raw_opts.get("_md_skip_existing", True))
-        force_overwrite = bool(raw_opts.get("_md_force_overwrite", False))
-
-        # Emit instant single-pass metadata to UI
-        thumb = info.get("thumbnail") or ""
-        if not thumb and info.get("thumbnails"):
-            thumb = info["thumbnails"][-1].get("url", "")
-        on_progress(
-            {
-                "event": "meta",
-                "title": info.get("title") or "",
-                "channel": info.get("uploader") or info.get("channel") or "",
-                "duration": int(info.get("duration") or 0),
-                "thumbnail_url": thumb,
-                "video_id": vid_id,
-                "extractor": extractor,
-            }
-        )
-
-        # Compute exact final output path on the target drive
-        prepared = Path(ydl.prepare_filename(info))
-        final_output = prepared.with_suffix(f".{fmt}")
-
-        if skip_existing and not force_overwrite:
-            if final_output.is_file() or (vid_id and vid_id in read_archive_ids(save_dir)):
-                if final_output.is_file():
-                    on_progress({"event": "skipped", "skipped_count": 1})
-                    return str(final_output)
-
-        req_formats = info.get("requested_formats")
-        streams: list[dict[str, Any]] = list(req_formats) if req_formats else [info]
-
-        # Verify every selected stream is a direct HTTP/HTTPS URL (not HLS/m3u8/DASH segments)
-        for st in streams:
-            proto = str(st.get("protocol") or "")
-            st_url = str(st.get("url") or "")
-            if proto not in ("http", "https") or not st_url.startswith("http") or st.get("fragments"):
+        with yt_dlp.YoutubeDL(extract_opts) as ydl:
+            info = ydl.extract_info(url, download=False, process=True)
+            if not info or info.get("_type") == "playlist" or "entries" in info:
                 return None
 
-        cookiejar = getattr(ydl, "cookiejar", None)
+            vid_id = str(info.get("id") or "")
+            extractor = str(info.get("extractor_key") or info.get("extractor") or "youtube").lower()
+
+            # Emit instant single-pass metadata to UI
+            thumb = info.get("thumbnail") or ""
+            if not thumb and info.get("thumbnails"):
+                thumb = info["thumbnails"][-1].get("url", "")
+            on_progress(
+                {
+                    "event": "meta",
+                    "title": info.get("title") or "",
+                    "channel": info.get("uploader") or info.get("channel") or "",
+                    "duration": int(info.get("duration") or 0),
+                    "thumbnail_url": thumb,
+                    "video_id": vid_id,
+                    "extractor": extractor,
+                }
+            )
+
+            # Compute exact final output path on the target drive
+            prepared = Path(ydl.prepare_filename(info))
+            final_output = prepared.with_suffix(f".{fmt}")
+
+            if skip_existing and not force_overwrite:
+                if final_output.is_file() or (vid_id and vid_id in read_archive_ids(save_dir)):
+                    if final_output.is_file():
+                        on_progress({"event": "skipped", "skipped_count": 1})
+                        return str(final_output)
+
+            req_formats = info.get("requested_formats")
+            streams = list(req_formats) if req_formats else [info]
+
+            # Verify every selected stream is a direct HTTP/HTTPS URL (not HLS/m3u8/DASH segments)
+            for st in streams:
+                proto = str(st.get("protocol") or "")
+                st_url = str(st.get("url") or "")
+                if proto not in ("http", "https") or not st_url.startswith("http") or st.get("fragments"):
+                    return None
+
+            cookiejar = getattr(ydl, "cookiejar", None)
+
+        if len(_TURBO_STREAM_CACHE) > 25:
+            _TURBO_STREAM_CACHE.clear()
+        _TURBO_STREAM_CACHE[cache_key] = {
+            "info": info,
+            "vid_id": vid_id,
+            "extractor": extractor,
+            "final_output": final_output,
+            "streams": streams,
+            "cookiejar": cookiejar,
+            "expire_ts": _min_stream_expiry(streams),
+        }
 
     if cancel_event.is_set():
         raise DownloadCancelled("Cancelled by user")
@@ -1504,7 +1561,9 @@ def _try_turbo_aria2_download(
         "--continue=true",
         "--auto-file-renaming=false",
         "--allow-overwrite=true",
-        "--auto-save-interval=4",
+        "--auto-save-interval=2",
+        "--always-resume=true",
+        "--allow-piece-length-change=true",
         f"--max-concurrent-downloads={max(2, len(streams))}",
         f"--max-connection-per-server={conns}",
         f"--split={conns}",
@@ -1535,9 +1594,9 @@ def _try_turbo_aria2_download(
     gids: list[str] = []
 
     try:
-        # Wait for local RPC server readiness (~30-80ms)
+        # Wait for local RPC server readiness (~20-60ms)
         rpc_ready = False
-        for _ in range(35):
+        for _ in range(60):
             if cancel_event.is_set():
                 raise DownloadCancelled("Cancelled by user")
             if pause_event.is_set():
@@ -1547,19 +1606,24 @@ def _try_turbo_aria2_download(
                 rpc_ready = True
                 break
             except Exception:
-                time.sleep(0.04)
+                if pause_event.wait(0.02):
+                    raise DownloadPaused("Paused by user")
         if not rpc_ready:
             return None
+
+        is_resuming = bool(raw_opts.get("_md_is_resuming", False))
 
         # Submit all streams (Video + Audio simultaneously!)
         for idx, st in enumerate(streams):
             ext = str(st.get("ext") or f"s{idx}").lstrip(".")
             role = "v" if idx == 0 else f"a{idx}"
-            out_name = f"{safe_token}_{fmt}_{role}.{ext}.part"
+            fmt_id = re.sub(r"[^A-Za-z0-9_-]", "", str(st.get("format_id") or ""))[:12]
+            out_name = f"{safe_token}_{fmt}_{fmt_id}_{role}.{ext}.part" if fmt_id else f"{safe_token}_{fmt}_{role}.{ext}.part"
             part_path = parts_dir / out_name
             part_paths.append(part_path)
 
-            if force_overwrite and part_path.exists():
+            # NEVER wipe saved .part / .aria2 progress when resuming a paused download!
+            if force_overwrite and not is_resuming and part_path.exists():
                 _cleanup_part_files([part_path])
 
             headers_list: list[str] = []
@@ -1604,14 +1668,14 @@ def _try_turbo_aria2_download(
                 raise DownloadCancelled("Cancelled by user")
 
             if pause_event.is_set():
-                # Graceful pause + shutdown flushes .aria2 control files so resume continues at exact byte!
+                # Instant forcePauseAll (doesn't hang on VPN sockets) + shutdown flushes .aria2 control files in ~50ms!
                 try:
-                    _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.pauseAll")
+                    _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.forcePauseAll")
                     _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.shutdown")
                 except Exception:
                     pass
                 try:
-                    proc.wait(timeout=2.0)
+                    proc.wait(timeout=1.5)
                 except Exception:
                     proc.terminate()
                 raise DownloadPaused("Paused by user")
@@ -1622,6 +1686,10 @@ def _try_turbo_aria2_download(
             sum_speed = 0
 
             for idx, gid in enumerate(gids):
+                if cancel_event.is_set():
+                    break
+                if pause_event.is_set():
+                    break
                 st_res = _aria2_rpc_call(
                     rpc_opener,
                     rpc_port,
@@ -1641,10 +1709,26 @@ def _try_turbo_aria2_download(
                 sum_speed += spd_b
 
                 if status_str == "error":
-                    # Cleanly abort aria2c and let yt-dlp native fallback handle edge-case streams
+                    # If cached URL expired/403'd (e.g. VPN IP changed), clear cache and retry cleanly once!
+                    _TURBO_STREAM_CACHE.pop(cache_key, None)
+                    if used_cache:
+                        try:
+                            _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.forceShutdown")
+                        except Exception:
+                            pass
+                        try:
+                            proc.wait(timeout=1.0)
+                        except Exception:
+                            proc.terminate()
+                        return _try_turbo_aria2_download(
+                            url, raw_opts, pause_event, cancel_event, on_progress, _allow_cache=False
+                        )
                     return None
                 if status_str != "complete":
                     all_complete = False
+
+            if cancel_event.is_set() or pause_event.is_set():
+                continue
 
             if sum_speed > 0:
                 ema_speed = float(sum_speed) if ema_speed <= 0 else (0.4 * sum_speed + 0.6 * ema_speed)
@@ -1652,22 +1736,26 @@ def _try_turbo_aria2_download(
             pct = (sum_done / sum_total * 100.0) if sum_total > 0 else 0.0
             eta_val = int((sum_total - sum_done) / ema_speed) if (sum_total > sum_done and ema_speed > 0) else None
 
-            on_progress(
-                {
-                    "event": "downloading",
-                    "downloaded_bytes": sum_done,
-                    "total_bytes": sum_total,
-                    "percent": max(0.0, min(100.0, pct)),
-                    "speed_bps": ema_speed,
-                    "eta": eta_val,
-                    "status_detail": stage_label,
-                }
-            )
+            # When resuming, don't flash 0% during the first ~100ms while aria2 loads its .aria2 control file
+            if not (is_resuming and sum_done == 0 and not all_complete):
+                on_progress(
+                    {
+                        "event": "downloading",
+                        "downloaded_bytes": sum_done,
+                        "total_bytes": sum_total,
+                        "percent": max(0.0, min(100.0, pct)),
+                        "speed_bps": ema_speed,
+                        "eta": eta_val,
+                        "status_detail": stage_label,
+                    }
+                )
 
             if all_complete:
                 break
 
-            time.sleep(0.15)
+            # Instant (<1ms) wake-up on Pause instead of blind time.sleep!
+            if pause_event.wait(0.14):
+                continue
 
         # Shut down aria2c cleanly now that all part files are 100% on disk
         try:
