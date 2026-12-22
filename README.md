@@ -4,19 +4,17 @@ A fast, modern Windows desktop media downloader built with **Python**, **Edge We
 
 ## Key Features
 
-- **⚡ Aria2c Dual-Stream Turbo Engine:** Downloads video and audio streams simultaneously over multiple connections with a single unified `0% → 100%` progress bar and lossless `<1s` FFmpeg `-c copy` merging.
-- **⏸ Crash-Safe Pause & Resume:** Pause anytime or close the app mid-download; partial files are preserved and resume right where you left off.
-- **💬 Full Subtitle Studio (Soft-sub, Hard-sub & Standalone):**
-  - Embed toggleable **Soft-sub** tracks (`<1s` lossless) into MKV/MP4/WEBM.
-  - Burn permanent **Hard-sub** subtitles onto video with live progress, selectable font sizes, automatic **Persian RTL BiDi** handling, and automatic **Windows-1256 → UTF-8** encoding rescue.
-  - **Subtitles only** mode to download `.srt`, `.vtt`, or `.ass` without downloading video.
-  - Right-click any completed video to **Attach subtitle** from your PC or its original link.
-- **✂️ Trim / Clip Range:** Download only a specific time range (`MM:SS` or `HH:MM:SS`) from long videos or audio tracks.
-- **📋 Interactive Playlist Picker:** Select/deselect individual videos, search titles, `Shift+Click` ranges, `Invert`, `Only new`, and see live total estimated size before downloading.
-- **📏 Dynamic Video Qualities & Size Estimates:** Automatically detects exact available resolutions for each video, shows approximate file sizes per quality, and warns before downloading if disk space is low.
-- **🌐 Native VPN / v2rayN Proxy Support:** Follows Windows `Set System Proxy` live or auto-detects local v2ray/Clash ports, routing `yt-dlp`, `Aria2c`, and thumbnails through your tunnel.
-- **🔐 Built-in YouTube Sign-In:** Local WebView2 sign-in window to bypass VPN bot checks (cookies stay strictly local on your machine).
-- **🎨 Polished Bilingual UI (EN / فارسی):** Smooth radial Dark Mode transition, offline **Vazirmatn** Persian typography, clipboard auto-detect, and right-click menus.
+## Key Features
+
+- ⚡ **Turbo downloads** with aria2c
+- ⏸️ **Pause and resume**, even after closing the app
+- 💬 **Subtitles:** soft-sub, hard-sub (with Persian RTL support) or subtitle-only
+- ✂️ **Clip** a specific time range
+- 📋 **Playlist picker** with search, range selection and size estimates
+- 💾 **Low disk space warning** before downloading
+- 🌐 **Proxy support** (system proxy, v2rayN, Clash)
+- 🔐 **Optional YouTube sign-in** (cookies stay on your computer)
+- 🎨 **English and Persian UI** with dark mode
 
 ## Requirements
 
