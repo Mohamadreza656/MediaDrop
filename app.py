@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -133,9 +134,32 @@ def read_win32_clipboard() -> str:
         user32.CloseClipboard()
 
 
-def send_to_recycle_bin(path: str) -> bool:
-    """Safely move a file to Windows Recycle Bin via SHFileOperationW (recoverable instead of permanent delete)."""
-    if not path or not os.path.exists(path):
+def path_supports_recycle_bin(path: str) -> bool:
+    """Verify the target path sits on a local fixed drive that supports Windows Recycle Bin (never UNC/network shares)."""
+    if not path:
+        return False
+    norm = os.path.normpath(path)
+    # UNC / network share paths (\\server\share or \\?\UNC\...) have no Recycle Bin on Windows
+    if norm.startswith("\\\\") or norm.upper().startswith("\\\\?\\UNC\\"):
+        return False
+    drive, _ = os.path.splitdrive(norm)
+    if not drive:
+        return False
+    try:
+        DRIVE_FIXED = 3
+        root = drive + "\\"
+        dtype = ctypes.windll.kernel32.GetDriveTypeW(root)
+        return int(dtype) == DRIVE_FIXED
+    except Exception:
+        return False
+
+
+def send_to_recycle_bin_many(paths: list[str]) -> bool:
+    """Safely move one or more local files to Windows Recycle Bin in a single atomic SHFileOperationW call."""
+    existing = [os.path.normpath(p) for p in paths if p and os.path.exists(p)]
+    if not existing:
+        return False
+    if not all(path_supports_recycle_bin(p) for p in existing):
         return False
     try:
         from ctypes import wintypes
@@ -158,11 +182,11 @@ def send_to_recycle_bin(path: str) -> bool:
         FOF_ALLOWUNDO = 0x0040
         FOF_NOERRORUI = 0x0400
 
-        norm = os.path.normpath(path) + "\0\0"
+        norm_multi = "\0".join(existing) + "\0\0"
         op = SHFILEOPSTRUCTW(
             hwnd=None,
             wFunc=FO_DELETE,
-            pFrom=norm,
+            pFrom=norm_multi,
             pTo=None,
             fFlags=FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI,
             fAnyOperationsAborted=False,
@@ -173,6 +197,11 @@ def send_to_recycle_bin(path: str) -> bool:
         return res == 0 and not op.fAnyOperationsAborted
     except Exception:
         return False
+
+
+def send_to_recycle_bin(path: str) -> bool:
+    """Safely move a single local file to Windows Recycle Bin (recoverable instead of permanent delete)."""
+    return send_to_recycle_bin_many([path])
 
 
 def open_in_explorer(path: str, play_file: bool = False) -> None:
@@ -624,6 +653,7 @@ class MediaDropController:
             work_item.eta = None
             work_item.subtitles = True
             work_item.output_path = str(target_out)
+            work_item.output_paths = [str(target_out)]
             work_item.resume_target_path = ""
             work_item.task_kind = "download"
             work_item.status_detail = "Completed"
@@ -778,7 +808,7 @@ class MediaDropController:
             return res
 
         # Start fetching lightweight YouTube thumbnail IN PARALLEL with metadata/subtitles/qualities (~0ms added latency!)
-        thumb_key = f"preview_{abs(hash(clean_url)) % 100000}"
+        thumb_key = "preview_" + hashlib.sha1(clean_url.encode("utf-8", errors="ignore")).hexdigest()[:16]
         existing_thumb = CACHE_DIR / "thumbs" / f"{thumb_key}.jpg"
         pre_thumb_box: list[str] = [str(existing_thumb) if existing_thumb.is_file() else ""]
         pre_thumb_thread: threading.Thread | None = None
@@ -1323,13 +1353,35 @@ class MediaDropController:
             item = self._store.get(item_id)
             if not item:
                 return {"ok": True}
-            # Verify Recycle Bin move FIRST before removing the item — NEVER fall back to permanent os.remove()!
-            if delete_disk_file and item.output_path and os.path.isfile(item.output_path):
-                if not send_to_recycle_bin(item.output_path):
+            # Collect ALL downloaded files (supports multi-file playlists as well as single videos)
+            raw_candidates: list[str] = list(item.output_paths or [])
+            if item.output_path and item.output_path not in raw_candidates:
+                raw_candidates.append(item.output_path)
+            files_to_trash = [p for p in dict.fromkeys(raw_candidates) if p and os.path.isfile(p)]
+
+            # Verify Recycle Bin support & move ALL files BEFORE removing the item — NEVER permanently delete!
+            if delete_disk_file and files_to_trash:
+                if not all(path_supports_recycle_bin(p) for p in files_to_trash):
                     return {
                         "ok": False,
-                        "error": "Could not move file to Recycle Bin (file may be open in another app). File was kept safe.",
+                        "error": "Recycle Bin is not supported on network/removable drives — files were kept safe.",
                     }
+                if not send_to_recycle_bin_many(files_to_trash):
+                    return {
+                        "ok": False,
+                        "error": "Could not move file(s) to Recycle Bin (a file may be open in another app). Kept safe.",
+                    }
+                # Clean empty playlist folder only if every file inside was trashed
+                if item.is_playlist:
+                    parent_dirs = {Path(p).parent for p in files_to_trash}
+                    save_root = Path(item.save_dir).resolve() if item.save_dir else None
+                    for pd in parent_dirs:
+                        try:
+                            if pd.is_dir() and (save_root is None or pd.resolve() != save_root) and not any(pd.iterdir()):
+                                pd.rmdir()
+                        except Exception:
+                            pass
+
             ctrl = self._active_controls.get(item_id)
             if ctrl:
                 _pause_ev, cancel_ev = ctrl
@@ -1351,7 +1403,7 @@ class MediaDropController:
                 for p_base in (item.output_path, item.resume_target_path):
                     if p_base:
                         part_file = p_base + ".part"
-                        if os.path.isfile(part_file):
+                        if os.path.isfile(part_file) and path_supports_recycle_bin(part_file):
                             try:
                                 send_to_recycle_bin(part_file)
                             except Exception:
@@ -1483,6 +1535,11 @@ class MediaDropController:
                             item.resume_target_path = tp
                             self._store.save()
                         return
+                    if ev == "file_done":
+                        fp = str(data.get("filepath") or "")
+                        if fp and fp not in item.output_paths:
+                            item.output_paths.append(fp)
+                        return
                     if ev == "meta":
                         if data.get("title") and (item.title == item.url or item.title == "Fetching info..."):
                             item.title = str(data["title"])
@@ -1579,11 +1636,25 @@ class MediaDropController:
                 item.status_detail = item.warning_note or "Completed"
                 if final_path:
                     item.output_path = final_path
-                    if os.path.isfile(final_path):
+                    if os.path.isfile(final_path) and final_path not in item.output_paths:
+                        item.output_paths.append(final_path)
+                # Keep only existing final files (prunes intermediate unmerged streams) & sum true total size across playlists
+                existing_files = [p for p in dict.fromkeys(item.output_paths) if p and os.path.isfile(p)]
+                item.output_paths = existing_files
+                if existing_files:
+                    total_sz = 0
+                    for fp in existing_files:
                         try:
-                            item.total_bytes = os.path.getsize(final_path)
+                            total_sz += os.path.getsize(fp)
                         except Exception:
                             pass
+                    if total_sz > 0:
+                        item.total_bytes = total_sz
+                elif final_path and os.path.isfile(final_path):
+                    try:
+                        item.total_bytes = os.path.getsize(final_path)
+                    except Exception:
+                        pass
                 self._store.save()
 
             except DownloadPaused:
@@ -1664,8 +1735,12 @@ class MediaDropController:
         if any(tok in low for tok in ("no space left", "enospc", "disk full", "not enough space")):
             return "Not enough disk space on target drive"
 
-        # 3. 404 / Page Not Found
-        if ("404" in low or "page not found" in low) and "format" not in low:
+        # 3. 404 / Page Not Found (strict HTTP 404 regex so video IDs like 'abc404xyz' never false-match!)
+        if (
+            re.search(r"\bhttp(?:\s+error)?\s+404\b", low)
+            or "404 not found" in low
+            or "page not found" in low
+        ) and "format" not in low:
             return "Media not found (404) — check the link"
 
         # 4. Sign-in / Age / Bot verification (site-aware: YouTube vs Instagram/TikTok/X/etc.)

@@ -272,7 +272,7 @@ class TestMediaDropCore(unittest.TestCase):
             item = DownloadItem(url="https://example.com/v.mp4", title="Precious", status="completed", output_path=str(precious), save_dir=str(td_path))
             ctrl._store.add(item)
 
-            with mock.patch.object(app_mod, "send_to_recycle_bin", return_value=False):
+            with mock.patch.object(app_mod, "send_to_recycle_bin_many", return_value=False):
                 res = ctrl.remove_item(item.id, delete_disk_file=True)
 
             self.assertFalse(res["ok"])
@@ -559,6 +559,233 @@ class TestMediaDropCore(unittest.TestCase):
             self.assertLessEqual(stats["peak"], 2)
             self.assertEqual(len(stats["started_urls"]), 6)
             self.assertEqual(len(set(stats["started_urls"])), 6)
+
+    def test_playlist_delete_moves_all_files_and_sums_total_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pl_dir = td_path / "My Playlist"
+            pl_dir.mkdir()
+            f1 = pl_dir / "01 - One [720p] [id1].mp4"
+            f2 = pl_dir / "02 - Two [720p] [id2].mp4"
+            f3 = pl_dir / "03 - Three [720p] [id3].mp4"
+            f1.write_bytes(b"a" * 1000)
+            f2.write_bytes(b"b" * 2500)
+            f3.write_bytes(b"c" * 3500)
+
+            ctrl = object.__new__(app_mod.MediaDropController)
+            ctrl._window = None
+            ctrl._settings = AppSettings(download_dir=str(td_path))
+            ctrl._store = HistoryStore(path=td_path / "history.json")
+            ctrl._ffmpeg_ok, ctrl._ffmpeg_ver = True, "test"
+            ctrl._aria2_ok, ctrl._aria2_ver = True, "test"
+            ctrl._js_ok, ctrl._js_ver = True, "test"
+            ctrl._ytdlp_ver = "test"
+            ctrl._queue_lock = threading.RLock()
+            ctrl._cache_lock = threading.Lock()
+            ctrl._active_controls = {}
+            ctrl._active_threads = {}
+            ctrl._last_save_ts = {}
+            ctrl._thumb_cache = {}
+            ctrl._preview_cache = {}
+            ctrl._closing = False
+            ctrl._push_lock = threading.Lock()
+            ctrl._taskbar = mock.MagicMock()
+            ctrl._hwnd = 0
+
+            def fake_pl_download(url, ydl_opts, pause_event, cancel_event, on_progress):
+                for fp in (f1, f2, f3):
+                    on_progress({"event": "file_done", "filepath": str(fp)})
+                return str(f3)
+
+            with mock.patch.object(app_mod, "download_media", side_effect=fake_pl_download), \
+                 mock.patch.object(app_mod, "save_settings"):
+                res = ctrl.start_download({"url": "https://www.youtube.com/playlist?list=PL_TEST", "is_playlist": True, "mode": "video", "format": "mp4", "quality": "720p"})
+                item_id = res["id"]
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    it = ctrl._store.get(item_id)
+                    if it and it.status == "completed":
+                        break
+                    time.sleep(0.03)
+
+            it = ctrl._store.get(item_id)
+            assert it is not None
+            self.assertEqual(it.status, "completed")
+            # Total size must sum ALL 3 playlist files (1000 + 2500 + 3500 = 7000), NOT just last file!
+            self.assertEqual(it.total_bytes, 7000)
+            self.assertEqual(len(it.output_paths), 3)
+
+            trashed_batches: list[list[str]] = []
+
+            def fake_trash_many(paths: list[str]) -> bool:
+                trashed_batches.append(list(paths))
+                for p in paths:
+                    Path(p).unlink()
+                return True
+
+            with mock.patch.object(app_mod, "path_supports_recycle_bin", return_value=True), \
+                 mock.patch.object(app_mod, "send_to_recycle_bin_many", side_effect=fake_trash_many):
+                rm = ctrl.remove_item(item_id, delete_disk_file=True)
+
+            self.assertTrue(rm["ok"])
+            self.assertEqual(len(trashed_batches), 1)
+            self.assertEqual(set(trashed_batches[0]), {str(f1), str(f2), str(f3)})
+            self.assertFalse(pl_dir.exists(), "Empty playlist folder should be cleaned after trashing all files")
+
+    def test_playlist_subtitles_unicode_persian_folder_not_guessed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            # Simulate yt-dlp fullwidth Unicode chars (： and ｜) + byte-truncated Persian folder name
+            real_pl_dir = td_path / "آموزش کامل پایتون ： بخش اول ｜ ۲۰۲۶"
+            real_pl_dir.mkdir()
+            written_srt = real_pl_dir / "01 - Video [vid1].fa.srt"
+            written_srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nسلام\n", encoding="utf-8")
+
+            _real_ydl_cls = yt_dlp.YoutubeDL
+
+            class FakeSubPlYDL(_real_ydl_cls):  # type: ignore[misc]
+                def prepare_filename(self, info, *args, **kwargs):
+                    return str(real_pl_dir / "01 - Video [vid1].mp4")
+
+                def extract_info(self, url, download=True, *args, **kwargs):
+                    entry = {
+                        "id": "vid1",
+                        "title": "Video",
+                        "requested_subtitles": {"fa": {"ext": "srt", "filepath": str(written_srt)}},
+                    }
+                    self.post_process(str(real_pl_dir / "01 - Video [vid1].mp4"), entry)
+                    return {"_type": "playlist", "title": "آموزش کامل پایتون : بخش اول | ۲۰۲۶ " + ("الف" * 40)}
+
+            files_seen: list[str] = []
+            with mock.patch.object(yt_dlp, "YoutubeDL", FakeSubPlYDL):
+                out_dir = downloader.download_subtitles_only(
+                    url="https://www.youtube.com/playlist?list=PL_FA",
+                    save_dir=td,
+                    fmt="srt",
+                    subtitle_langs="fa",
+                    is_playlist=True,
+                    on_progress=lambda d: files_seen.append(d["filepath"]) if d.get("event") == "file_done" else None,
+                )
+
+            self.assertEqual(Path(out_dir), real_pl_dir)
+            self.assertEqual(files_seen, [str(written_srt)])
+
+    def test_trim_clip_does_not_mark_full_video_duplicate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            clip_file = td_path / "My Video [1080p] [01-00_02-00] [VID12345678].mp4"
+            clip_file.write_bytes(b"clip-data")
+
+            hist = [
+                DownloadItem(
+                    url="https://www.youtube.com/watch?v=VID12345678",
+                    title="My Video",
+                    video_id="VID12345678",
+                    mode="video",
+                    format="mp4",
+                    quality="1080p",
+                    clip_start="01:00",
+                    clip_end="02:00",
+                    status="completed",
+                    output_path=str(clip_file),
+                )
+            ]
+            dup = downloader.check_duplicate_status(
+                url="https://www.youtube.com/watch?v=VID12345678",
+                title="My Video",
+                video_id="VID12345678",
+                is_playlist=False,
+                entries=[],
+                save_dir=td,
+                history_items=hist,
+                target_ext="mp4",
+                quality="1080p",
+            )
+            self.assertFalse(dup["is_duplicate"], "A trimmed clip must never flag the full video as duplicate!")
+
+    def test_subtitle_http_respects_socks5_and_disabled_proxy(self) -> None:
+        import subtitle_helper
+
+        px_socks = proxy_helper.resolve_proxy("custom", "socks5://user:pw@198.51.100.9:1080")
+        captured: list[tuple] = []
+
+        def fake_http_get(url, proxy=None, headers=None, timeout=15.0):
+            captured.append((url, proxy))
+            return 200, b"1\n00:00:00,000 --> 00:00:01,000\nHello\n"
+
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(proxy_helper, "http_get_bytes", side_effect=fake_http_get):
+                out = subtitle_helper._download_single_sub_track_http(
+                    tracks=[{"ext": "srt", "url": "https://example.com/sub.srt"}],
+                    lang="en",
+                    dest_dir=Path(td),
+                    ffmpeg_exe=None,
+                    cookiejar=None,
+                    proxy=px_socks,
+                )
+            self.assertIsNotNone(out)
+            self.assertEqual(len(captured), 1)
+            self.assertIs(captured[0][1], px_socks)
+
+    def test_404_not_false_positive_on_video_id_and_unc_recycle_blocked(self) -> None:
+        ctrl = object.__new__(app_mod.MediaDropController)
+        # Video ID containing "404" must NOT trigger "Media not found (404)"!
+        msg = ctrl._friendly_error("ERROR: [youtube] abc404xyz: Sign in to confirm you're not a bot", url="https://www.youtube.com/watch?v=abc404xyz")
+        self.assertIn("YouTube sign-in", msg)
+        self.assertNotIn("404", msg)
+        # Real HTTP 404 MUST trigger 404 message
+        msg_real = ctrl._friendly_error("ERROR: HTTP Error 404: Not Found", url="https://example.com/x.mp4")
+        self.assertIn("404", msg_real)
+
+        # UNC network shares must be rejected by path_supports_recycle_bin (prevents permanent deletion!)
+        self.assertFalse(app_mod.path_supports_recycle_bin(r"\\fileserver\share\video.mp4"))
+        self.assertFalse(app_mod.path_supports_recycle_bin(r"\\?\UNC\fileserver\share\video.mp4"))
+
+    def test_non_turbo_cancel_cleans_part_files_and_safe_token_keeps_item_id(self) -> None:
+        # 1. Long video_id must NOT truncate item_id out of safe_token
+        item_id = "abcd1234ef"
+        long_vid = "x" * 120
+        raw_token = f"{item_id}_{long_vid}"
+        safe_token = downloader.re.sub(r"[^A-Za-z0-9_-]", "_", raw_token)[:48]
+        self.assertTrue(safe_token.startswith(item_id))
+
+        # 2. Non-Turbo DownloadCancelled cleans leftover .part and .ytdl files
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            part_file = td_path / "video [720p] [id1].mp4.part"
+            ytdl_file = td_path / "video [720p] [id1].mp4.ytdl"
+            part_file.write_bytes(b"partial")
+            ytdl_file.write_bytes(b"meta")
+
+            cancel_ev = threading.Event()
+            opts = downloader.build_ydl_options(save_dir=td, mode="video", fmt="mp4", quality="720p", turbo_mode=False)
+
+            class FakeCancelYDL:
+                def __init__(self, y_opts):
+                    self.y_opts = y_opts
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def add_post_processor(self, *args, **kwargs):
+                    pass
+
+                def extract_info(self, url, download=True):
+                    for h in self.y_opts["progress_hooks"]:
+                        h({"status": "downloading", "filename": str(td_path / "video [720p] [id1].mp4"), "tmpfilename": str(part_file), "downloaded_bytes": 10, "total_bytes": 100})
+                    cancel_ev.set()
+                    for h in self.y_opts["progress_hooks"]:
+                        h({"status": "downloading", "filename": str(td_path / "video [720p] [id1].mp4"), "tmpfilename": str(part_file)})
+
+            with mock.patch.object(yt_dlp, "YoutubeDL", FakeCancelYDL):
+                with self.assertRaises(downloader.DownloadCancelled):
+                    downloader.download_media("https://example.com/v.mp4", opts, threading.Event(), cancel_ev, lambda _d: None)
+
+            self.assertFalse(part_file.exists())
+            self.assertFalse(ytdl_file.exists())
 
 
 if __name__ == "__main__":

@@ -404,8 +404,9 @@ def _download_single_sub_track_http(
     on_status: Callable[[str], None] | None = None,
 ) -> Path | None:
     """Download one subtitle track from yt-dlp track metadata with format fallback (json3/vtt/srv3/ttml) & 429 retry."""
-    import urllib.error
     import urllib.request
+
+    from proxy_helper import http_get_bytes
 
     out_fmt = (target_format or "srt").strip().lower().lstrip(".")
     if out_fmt not in ("srt", "vtt", "ass"):
@@ -418,15 +419,15 @@ def _download_single_sub_track_http(
     candidates = [t for t in (tracks or []) if isinstance(t, dict) and t.get("url")]
     candidates.sort(key=lambda t: fmt_priority.get(str(t.get("ext") or "").lower(), 9))
 
-    handlers: list[Any] = []
-    if proxy:
-        if proxy.active and proxy.aria2_proxy:
-            handlers.append(urllib.request.ProxyHandler({"http": proxy.aria2_proxy, "https": proxy.aria2_proxy}))
-        elif proxy.mode == "direct":
-            handlers.append(urllib.request.ProxyHandler({}))
-    if cookiejar is not None:
-        handlers.append(urllib.request.HTTPCookieProcessor(cookiejar))
-    opener = urllib.request.build_opener(*handlers)
+    def _cookie_hdr(target_url: str) -> str:
+        if cookiejar is None:
+            return ""
+        try:
+            r = urllib.request.Request(target_url)
+            cookiejar.add_cookie_header(r)
+            return r.get_header("Cookie") or r.get_unredirected_header("Cookie") or ""
+        except Exception:
+            return ""
 
     def _sleep_check(secs: float) -> None:
         end = time.monotonic() + secs
@@ -443,16 +444,22 @@ def _download_single_sub_track_http(
             if cancel_event and cancel_event.is_set():
                 raise SubtitleCancelled("Cancelled by user")
             try:
-                req = urllib.request.Request(
-                    t_url,
-                    headers={
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                        "Accept-Language": "en-US,en;q=0.9",
-                    },
-                )
-                with opener.open(req, timeout=15) as resp:
-                    raw = resp.read()
-                if not raw:
+                req_headers = {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9",
+                }
+                ck = _cookie_hdr(t_url)
+                if ck:
+                    req_headers["Cookie"] = ck
+                st_code, raw = http_get_bytes(t_url, proxy=proxy, headers=req_headers, timeout=15.0)
+                if st_code == 429:
+                    if attempt < 2:
+                        if on_status:
+                            on_status(f"Downloading subtitle ({lang}) — waiting for YouTube...")
+                        _sleep_check(2.0 * (attempt + 1))
+                        continue
+                    break
+                if st_code >= 400 or not raw:
                     break
                 if ext == "json3":
                     srt_txt = _json3_to_srt(raw.decode("utf-8", errors="replace"))
@@ -493,13 +500,6 @@ def _download_single_sub_track_http(
                 return raw_file
             except SubtitleCancelled:
                 raise
-            except urllib.error.HTTPError as he:
-                if he.code == 429 and attempt < 2:
-                    if on_status:
-                        on_status(f"Downloading subtitle ({lang}) — waiting for YouTube...")
-                    _sleep_check(2.0 * (attempt + 1))
-                    continue
-                break
             except Exception:
                 if attempt < 1:
                     _sleep_check(1.0)
@@ -553,7 +553,7 @@ def download_subtitles_for_url(
         if proxy:
             if proxy.active and proxy.ytdlp_proxy:
                 extract_opts["proxy"] = proxy.ytdlp_proxy
-            elif proxy.mode == "direct":
+            else:
                 extract_opts["proxy"] = ""
         if cookies_opts:
             extract_opts.update(cookies_opts)
@@ -640,7 +640,7 @@ def download_subtitles_for_url(
     if proxy:
         if proxy.active and proxy.ytdlp_proxy:
             opts["proxy"] = proxy.ytdlp_proxy
-        elif proxy.mode == "direct":
+        else:
             opts["proxy"] = ""
     if cookies_opts:
         opts.update(cookies_opts)

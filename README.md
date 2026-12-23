@@ -51,6 +51,8 @@ Or double-click `Start App.bat` after installing dependencies.
 
 ### Build Single-File `.exe`
 
+*(Optional for Turbo mode)* Place `aria2c.exe` inside `bin/aria2c.exe` before building so it is bundled into the executable. The spec also builds cleanly without it (falling back to multi-connection `yt-dlp`).
+
 ```powershell
 pip install pyinstaller
 pyinstaller --noconfirm MediaDrop.spec

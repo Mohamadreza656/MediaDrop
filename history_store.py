@@ -55,6 +55,7 @@ class DownloadItem:
     playlist_count: int = 0
     skipped_count: int = 0
     output_path: str = ""
+    output_paths: list[str] = field(default_factory=list)
     resume_target_path: str = ""
     task_kind: str = "download"  # "download" | "attach_sub"
     attach_source_path: str = ""

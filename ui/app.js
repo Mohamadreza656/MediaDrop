@@ -91,7 +91,26 @@
       ctx_delete: "Move file to Recycle Bin...",
       confirm_delete_title: "Move file to Recycle Bin?",
       confirm_delete_body: "This removes the item from MediaDrop and moves the downloaded file to the Windows Recycle Bin.",
+      confirm_delete_pl_body: "This removes the playlist from MediaDrop and moves all {n} downloaded files to the Windows Recycle Bin.",
       confirm_delete_ok: "Move to Recycle Bin",
+      confirm_cancel_title: "Cancel active download?",
+      confirm_cancel_body: "This download is currently in progress. Cancel and remove it from the queue?",
+      confirm_cancel_ok: "Cancel download",
+      loading_playlist: "Loading playlist...",
+      wait_playlist_preview: "Please wait a moment for the playlist to finish loading so you can choose videos.",
+      err_invalid_url: "Please paste a valid link starting with http:// or https://",
+      err_select_pl_1: "Please select at least 1 video from the playlist.",
+      err_choose_local_sub: "Please choose a local subtitle file (.srt, .ass, or .vtt) or switch source to 'From video'.",
+      err_select_sub_lang: "Please select at least 1 subtitle language.",
+      err_download_generic: "Download error",
+      pl_downloaded_pill: "Downloaded",
+      pl_no_match: 'No videos match "{q}"',
+      sub_no_match: "No matching languages found.",
+      ready_to_dl: "Ready to download",
+      n_skipped: "{n} skipped",
+      updating_btn: "Updating...",
+      toast_burning_hard: "Burning Hard-sub in queue...",
+      toast_embedding_soft: "Embedding Soft-sub...",
       ctx_inp_paste: "📋  Paste",
       ctx_inp_copy: "📄  Copy",
       ctx_inp_cut: "✂️  Cut",
@@ -305,7 +324,26 @@
       ctx_delete: "انتقال فایل به سطل زباله...",
       confirm_delete_title: "انتقال فایل به سطل زباله؟",
       confirm_delete_body: "این مورد از لیست MediaDrop حذف شده و فایل دانلودشده به سطل زباله ویندوز (Recycle Bin) منتقل می‌شود.",
+      confirm_delete_pl_body: "این پلی‌لیست از لیست MediaDrop حذف شده و هر {n} فایل دانلودشده آن به سطل زباله ویندوز منتقل می‌شوند.",
       confirm_delete_ok: "انتقال به سطل زباله",
+      confirm_cancel_title: "لغو دانلود در حال اجرا؟",
+      confirm_cancel_body: "این دانلود هنوز در حال انجام است. مطمئنید می‌خواهید لغو و از صف حذف شود؟",
+      confirm_cancel_ok: "بله، لغو شود",
+      loading_playlist: "در حال دریافت پلی‌لیست...",
+      wait_playlist_preview: "لطفاً چند لحظه صبر کنید تا لیست ویدیوهای پلی‌لیست بارگذاری شود.",
+      err_invalid_url: "لطفاً یک لینک معتبر با شروع http:// یا https:// وارد کنید.",
+      err_select_pl_1: "لطفاً حداقل ۱ ویدیو از پلی‌لیست انتخاب کنید.",
+      err_choose_local_sub: "لطفاً یک فایل زیرنویس (.srt، .ass یا .vtt) انتخاب کنید یا منبع را روی «از خود ویدیو» بگذارید.",
+      err_select_sub_lang: "لطفاً حداقل ۱ زبان زیرنویس انتخاب کنید.",
+      err_download_generic: "خطا در دانلود",
+      pl_downloaded_pill: "دانلود شده",
+      pl_no_match: 'ویدیویی مطابق «{q}» پیدا نشد',
+      sub_no_match: "زبانی با این مشخصات پیدا نشد.",
+      ready_to_dl: "آماده دانلود",
+      n_skipped: "{n} مورد رد شد",
+      updating_btn: "در حال آپدیت...",
+      toast_burning_hard: "حک زیرنویس (Hard-sub) در صف شروع شد...",
+      toast_embedding_soft: "در حال چسباندن زیرنویس (Soft-sub)...",
       ctx_inp_paste: "📋  پیست (چسباندن)",
       ctx_inp_copy: "📄  کپی",
       ctx_inp_cut: "✂️  برش (Cut)",
@@ -475,6 +513,70 @@
       });
     }
     return str;
+  }
+
+  function localizeBackendText(raw) {
+    const s = String(raw || "").trim();
+    if (!s || currentLang() !== "fa") return s;
+
+    // Status details & progress messages
+    if (s === "Completed") return "تکمیل شد";
+    if (s === "Starting...") return "در حال شروع...";
+    if (s === "Resuming...") return "در حال ادامه دانلود...";
+    if (s === "Connecting...") return "در حال اتصال...";
+    if (s === "Downloading...") return "در حال دانلود...";
+    if (s === "Paused — ready to resume") return "متوقف — آماده ادامه";
+    if (s === "Paused on close — ready to resume") return "متوقف هنگام خروج — آماده ادامه";
+    if (s === "Preparing subtitle...") return "در حال آماده‌سازی زیرنویس...";
+    if (s === "Downloading subtitle...") return "در حال دانلود زیرنویس...";
+    if (s === "Downloading playlist subtitles...") return "در حال دانلود زیرنویس‌های پلی‌لیست...";
+    if (s === "Fetching subtitles...") return "در حال دریافت زیرنویس...";
+    if (s === "Embedding subtitle (Soft-sub)...") return "در حال چسباندن زیرنویس نرم (Soft-sub)...";
+    if (s === "Burning subtitle (Hard-sub)...") return "در حال حک زیرنویس روی ویدیو (Hard-sub)...";
+    if (s === "Finalizing Hard-sub...") return "در حال نهایی‌سازی Hard-sub...";
+    if (s === "Merging streams (<1s)...") return "در حال ادغام تصویر و صدا (<۱ ثانیه)...";
+    if (s === "Finalizing file...") return "در حال نهایی‌سازی فایل...";
+    if (s === "Finalizing audio...") return "در حال نهایی‌سازی صدا...";
+    if (s === "Finalizing...") return "در حال نهایی‌سازی...";
+    if (s === "Converting audio...") return "در حال تبدیل فرمت صوتی...";
+    if (s === "Embedding cover art...") return "در حال افزودن کاور...";
+    if (s === "Preparing subtitles...") return "در حال آماده‌سازی زیرنویس‌ها...";
+    if (s === "Stream 1/2 (Video)...") return "جریان ۱ از ۲ (ویدیو)...";
+    if (s === "Stream 2/2 (Audio)...") return "جریان ۲ از ۲ (صدا)...";
+
+    let m;
+    if ((m = s.match(/^Connecting \((.+)\)\.\.\.$/))) return `در حال اتصال (${m[1]})...`;
+    if ((m = s.match(/^Turbo (\d+x) • Video \+ Audio$/))) return `توربو ${m[1]} • ویدیو + صدا`;
+    if ((m = s.match(/^Turbo (\d+x) • Downloading\.\.\.$/))) return `توربو ${m[1]} • در حال دانلود...`;
+    if ((m = s.match(/^Burning subtitle \(Hard-sub (\d+)%\)\.\.\.$/))) return `در حال حک زیرنویس (Hard-sub ${m[1]}٪)...`;
+    if ((m = s.match(/^Downloading ([A-Z0-9]+) subtitle\.\.\.$/))) return `در حال دانلود زیرنویس ${m[1]}...`;
+    if ((m = s.match(/^Downloading subtitle \((.+)\) — waiting for YouTube\.\.\.$/))) return `دانلود زیرنویس (${m[1]}) — در انتظار پاسخ یوتیوب...`;
+
+    // Warnings
+    if ((m = s.match(/^(\d+) playlist video\(s\) failed$/))) return `${m[1]} ویدیو از پلی‌لیست ناموفق بود`;
+    if ((m = s.match(/^(\d+) playlist subtitle\(s\) failed$/))) return `${m[1]} زیرنویس از پلی‌لیست ناموفق بود`;
+    if (s === "Subtitle download failed — right-click to attach") return "دانلود زیرنویس ناموفق بود — برای چسباندن راست‌کلیک کنید";
+    if (s === "Subtitle attach failed — right-click to attach") return "چسباندن زیرنویس ناموفق بود — برای تلاش مجدد راست‌کلیک کنید";
+    if (s.startsWith("Attach subtitle failed:")) return `خطا در چسباندن زیرنویس: ${s.slice(23).trim()}`;
+
+    // Friendly backend errors
+    if (s.startsWith("Needs YouTube sign-in")) return "نیاز به ورود به حساب یوتیوب — از ⚙ وارد شوید";
+    if (s.startsWith("Login required for this site")) return "این سایت نیاز به ورود دارد — در ⚙ تنظیمات، کوکی مرورگر را انتخاب کنید";
+    if (s.startsWith("Server temporarily unavailable")) return "سرور موقتاً در دسترس نیست (خطای 5xx) — کمی بعد دوباره تلاش کنید";
+    if (s.startsWith("Not enough disk space")) return "فضای خالی دیسک کافی نیست";
+    if (s.startsWith("Media not found (404)")) return "لینک یا رسانه پیدا نشد (خطای 404)";
+    if (s.startsWith("Selected quality or audio track is unavailable")) return "کیفیت یا تراک صدای انتخابی موجود نیست — حالت خودکار را امتحان کنید";
+    if (s.startsWith("Private video")) return "ویدیو خصوصی است (عدم دسترسی)";
+    if (s.startsWith("DRM-protected")) return "این ویدیو دارای قفل DRM است و پشتیبانی نمی‌شود";
+    if (s.startsWith("Temporarily rate-limited")) return "محدودیت موقت درخواست (خطای 429) — چند ثانیه بعد دوباره تلاش کنید";
+    if (s === "Video unavailable") return "ویدیو در دسترس نیست";
+    if (s.startsWith("Network/Proxy dropped")) return "اتصال اینترنت یا پروکسی قطع شد — VPN را چک کرده و ↻ را بزنید";
+    if (s.startsWith("Recycle Bin is not supported")) return "سطل زباله روی درایو شبکه یا فلش پشتیبانی نمی‌شود — فایل‌ها برای امنیت نگه داشته شدند.";
+    if (s.startsWith("Could not move file")) return "انتقال فایل به سطل زباله ممکن نشد (شاید فایل در برنامه دیگری باز است). فایل حفظ شد.";
+    if (s.startsWith("All playlist items failed")) return "دانلود هیچ‌یک از ویدیوهای پلی‌لیست موفق نبود.";
+    if (s.startsWith("YouTube blocked this auto-translated subtitle")) return "یوتیوب موقتاً این زیرنویس ترجمه‌شده را محدود کرد (429) — چند ثانیه بعد دوباره تلاش کنید.";
+
+    return s;
   }
 
   function applyLanguage(lang) {
@@ -814,20 +916,35 @@
     $("filterCount").textContent = counts[curFilter.id] || 0;
 
     const menu = $("filterMenu");
-    menu.innerHTML = "";
-    FILTERS.forEach((f) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "dropdown-item" + (f.id === state.activeFilter ? " active" : "");
-      btn.innerHTML = `<span>${escapeHtml(t(f.key))}</span><span class="count-pill">${counts[f.id]}</span>`;
-      btn.onclick = () => {
-        state.activeFilter = f.id;
-        menu.classList.remove("open");
-        $("filterBtn").classList.remove("menu-open");
-        renderAll();
-      };
-      menu.appendChild(btn);
-    });
+    const curLang = currentLang();
+    if (menu.dataset.builtLang !== curLang || menu.children.length !== FILTERS.length) {
+      menu.dataset.builtLang = curLang;
+      menu.innerHTML = "";
+      FILTERS.forEach((f) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.filterId = f.id;
+        btn.className = "dropdown-item" + (f.id === state.activeFilter ? " active" : "");
+        btn.innerHTML = `<span class="dd-label">${escapeHtml(t(f.key))}</span><span class="count-pill">${counts[f.id]}</span>`;
+        btn.onclick = () => {
+          state.activeFilter = f.id;
+          menu.classList.remove("open");
+          $("filterBtn").classList.remove("menu-open");
+          renderAll();
+        };
+        menu.appendChild(btn);
+      });
+    } else {
+      // Update counts and active state in-place so open dropdown clicks are never lost during live ticks
+      for (let i = 0; i < menu.children.length; i++) {
+        const btn = menu.children[i];
+        const fid = btn.dataset.filterId;
+        btn.classList.toggle("active", fid === state.activeFilter);
+        const pill = btn.querySelector(".count-pill");
+        const nextVal = String(counts[fid] || 0);
+        if (pill && pill.textContent !== nextVal) pill.textContent = nextVal;
+      }
+    }
 
     $("clearDoneBtn").style.display = counts.completed > 0 ? "inline-flex" : "none";
 
@@ -893,9 +1010,9 @@
     if (it.status === "completed") {
       const subParts = [];
       if (it.total_bytes > 0) subParts.push(formatBytes(it.total_bytes));
-      if (it.skipped_count > 0) subParts.push(`${it.skipped_count} skipped`);
+      if (it.skipped_count > 0) subParts.push(t("n_skipped", { n: it.skipped_count }));
       if (it.warning_note) {
-        subParts.push(`⚠️ ${it.warning_note}`);
+        subParts.push(`⚠️ ${localizeBackendText(it.warning_note)}`);
       } else {
         subParts.push(t("dbl_open"));
       }
@@ -906,14 +1023,16 @@
       `;
     }
     if (it.status === "failed") {
+      const locErr = localizeBackendText(it.error_message || "") || t("err_download_generic");
       return `
         <div class="status-badge err">${ICONS.alert}<span>${escapeHtml(t("failed"))}</span></div>
-        <div class="status-meta" title="${escapeHtml(it.error_message || "")}">${escapeHtml(it.error_message || "Download error")}</div>
+        <div class="status-meta" title="${escapeHtml(locErr)}">${escapeHtml(locErr)}</div>
       `;
     }
 
     const isPaused = it.status === "paused";
     const detail = it.status_detail || "";
+    const locDetail = localizeBackendText(detail);
     const isBurning = detail.includes("Burning subtitle");
     const isSubOnlyActive = it.mode === "subtitles" && it.status === "downloading";
     const isPostProc = detail.includes("Merging") || detail.includes("Finalizing") || detail.includes("Converting") || detail.includes("Embedding") || detail.includes("Fetching subtitle") || detail.includes("Downloading subtitle") || detail.includes("Downloading ") && isSubOnlyActive || detail.includes("Preparing subtitle");
@@ -925,15 +1044,15 @@
     if (it.status === "queued") {
       metaText = t("waiting_queue");
     } else if (isPaused) {
-      metaText = `${Math.round(pct)}%  •  ${detail || t("paused_resume")}`;
+      metaText = `${Math.round(pct)}%  •  ${locDetail || t("paused_resume")}`;
     } else if (isBurning) {
-      metaText = pct > 0.1 ? detail : "Burning subtitle (Hard-sub)...";
+      metaText = pct > 0.1 ? locDetail : localizeBackendText("Burning subtitle (Hard-sub)...");
     } else if (isSubOnlyActive) {
-      metaText = detail || "Downloading subtitle...";
+      metaText = locDetail || localizeBackendText("Downloading subtitle...");
     } else if (isPostProc) {
-      metaText = pct > 0.1 ? `${Math.round(pct)}%  •  ${detail}` : detail;
+      metaText = pct > 0.1 ? `${Math.round(pct)}%  •  ${locDetail}` : locDetail;
     } else if (isConnecting) {
-      metaText = detail || t("connecting");
+      metaText = locDetail || t("connecting");
     } else {
       const parts = [`${Math.round(pct)}%`];
       if (it.total_bytes > 0 && it.downloaded_bytes > 0) {
@@ -943,11 +1062,11 @@
       if (spd) parts.push(spd);
       const eta = formatEta(it.eta);
       if (eta) parts.push(`ETA ${eta}`);
-      else if (it.skipped_count > 0) parts.push(`${it.skipped_count} skipped`);
+      else if (it.skipped_count > 0) parts.push(t("n_skipped", { n: it.skipped_count }));
       if (detail.startsWith("Turbo")) {
         parts.push("⚡");
       } else if (detail.startsWith("Stream")) {
-        parts.push(detail.replace("...", ""));
+        parts.push(locDetail.replace("...", ""));
       }
       metaText = parts.join("  •  ");
     }
@@ -1123,7 +1242,13 @@
 
     el.querySelector(".act-remove").onclick = (e) => {
       e.stopPropagation();
-      if (api()) api().remove_item(it.id, false);
+      const cur = state.items.find((x) => x.id === it.id);
+      if (!cur || !api()) return;
+      if (cur.status === "downloading" || cur.status === "queued") {
+        openCancelConfirm(cur);
+      } else {
+        api().remove_item(cur.id, false);
+      }
     };
 
     el.ondblclick = () => {
@@ -1371,20 +1496,38 @@
     menu.style.top = `${Math.max(8, posY)}px`;
   }
 
-  let pendingDeleteItemId = null;
+  let pendingConfirmItemId = null;
+  let pendingConfirmAction = "delete_disk";
 
   function openDeleteConfirm(item) {
     if (!item) return;
-    pendingDeleteItemId = item.id;
+    pendingConfirmItemId = item.id;
+    pendingConfirmAction = "delete_disk";
+    const fileCount = Array.isArray(item.output_paths) && item.output_paths.length > 1 ? item.output_paths.length : 1;
     $("confirmTitle").textContent = t("confirm_delete_title");
-    $("confirmMessage").textContent = t("confirm_delete_body");
-    $("confirmFileName").textContent = item.output_path || item.title || "";
+    $("confirmMessage").textContent = fileCount > 1
+      ? t("confirm_delete_pl_body", { n: fileCount })
+      : t("confirm_delete_body");
+    $("confirmFileName").textContent = fileCount > 1
+      ? `${item.title || ""} (${fileCount})`
+      : (item.output_path || item.title || "");
     $("okConfirmBtn").textContent = t("confirm_delete_ok");
     $("confirmModal").classList.add("open");
   }
 
+  function openCancelConfirm(item) {
+    if (!item) return;
+    pendingConfirmItemId = item.id;
+    pendingConfirmAction = "cancel_active";
+    $("confirmTitle").textContent = t("confirm_cancel_title");
+    $("confirmMessage").textContent = t("confirm_cancel_body");
+    $("confirmFileName").textContent = item.title || item.url || "";
+    $("okConfirmBtn").textContent = t("confirm_cancel_ok");
+    $("confirmModal").classList.add("open");
+  }
+
   function closeDeleteConfirm() {
-    pendingDeleteItemId = null;
+    pendingConfirmItemId = null;
     $("confirmModal").classList.remove("open");
   }
 
@@ -1482,7 +1625,7 @@
     );
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div style="padding:16px;text-align:center;color:var(--text-subtle);font-size:12px;">No videos match "${escapeHtml(state.plSearch)}"</div>`;
+      listEl.innerHTML = `<div style="padding:16px;text-align:center;color:var(--text-subtle);font-size:12px;">${escapeHtml(t("pl_no_match", { q: state.plSearch }))}</div>`;
       return;
     }
 
@@ -1498,7 +1641,7 @@
         <input type="checkbox" ${isChecked ? "checked" : ""} tabindex="-1" />
         <span class="pl-idx">#${String(ent.index).padStart(2, "0")}</span>
         <span class="pl-title" title="${escapeHtml(ent.title)}">${escapeHtml(ent.title)}</span>
-        ${ent.already_downloaded ? `<span class="pill pill-green">Downloaded</span>` : ""}
+        ${ent.already_downloaded ? `<span class="pill pill-green">${escapeHtml(t("pl_downloaded_pill"))}</span>` : ""}
         ${estStr ? `<span class="pl-size">${escapeHtml(estStr)}</span>` : ""}
         ${durStr ? `<span class="pl-dur">${escapeHtml(durStr)}</span>` : ""}
       `;
@@ -1959,7 +2102,7 @@
     const visible = q ? filtered.slice(0, 80) : filtered.slice(0, 48);
 
     if (visible.length === 0) {
-      containerEl.innerHTML = `<span class="hint-text" style="padding:4px 6px;">No matching languages found.</span>`;
+      containerEl.innerHTML = `<span class="hint-text" style="padding:4px 6px;">${escapeHtml(t("sub_no_match"))}</span>`;
       return;
     }
 
@@ -2088,6 +2231,11 @@
 
   function isValidLink(raw) {
     return /^https?:\/\/\S+\.\S+/i.test((raw || "").trim());
+  }
+
+  function isPurePlaylistUrl(raw) {
+    const s = (raw || "").trim();
+    return /\/playlist(?:\?|$)/i.test(s) && /[?&]list=/i.test(s);
   }
 
   function setPreviewCardVisible(show) {
@@ -2297,7 +2445,7 @@
         );
       }
     }
-    $("previewMeta").textContent = parts.join("  •  ") || "Ready to download";
+    $("previewMeta").textContent = parts.join("  •  ") || t("ready_to_dl");
     if (res.thumb_data && String(res.thumb_data).startsWith("data:image/")) {
       $("previewThumb").innerHTML = `<img src="${escapeHtml(res.thumb_data)}" alt="" />`;
     } else {
@@ -2364,6 +2512,11 @@
 
       // Show sleek hairline loading bar only when a network fetch is actually running
       setPreviewLoadingVisible(true);
+      const isWaitingPl = isPurePlaylistUrl(url) || state.wantPlaylist === true;
+      if (isWaitingPl) {
+        $("startDownloadBtn").disabled = true;
+        $("startDownloadBtn").textContent = t("loading_playlist");
+      }
 
       const res = await api().preview_url(url, state.wantPlaylist, saveDir, targetExt, targetQual, targetAudio);
       if (seq !== state.fetchSeq) return;
@@ -2406,6 +2559,7 @@
       if (seq === state.fetchSeq) {
         setPreviewLoadingVisible(false);
         setPreviewCardVisible(false);
+        renderDuplicateAndPlaylistUI();
         $("newFooterHint").textContent = t("preview_unavailable_hint");
       }
     } finally {
@@ -2422,16 +2576,23 @@
     const url = $("urlInput").value.trim();
     const errEl = $("newModalError");
     if (!/^https?:\/\//i.test(url)) {
-      errEl.textContent = "Please paste a valid link starting with http:// or https://";
+      errEl.textContent = t("err_invalid_url");
       errEl.style.display = "block";
       return;
     }
     if (!api()) return;
 
     const matchedInfo = (state.fetchedInfo && state.fetchedInfo.url === url) ? state.fetchedInfo : null;
+    // Prevent hitting Enter on a pure /playlist?list= link before its playlist picker finishes loading
+    if ((isPurePlaylistUrl(url) || state.wantPlaylist === true) && !matchedInfo) {
+      errEl.textContent = t("wait_playlist_preview");
+      errEl.style.display = "block";
+      if (!$("fetchInfoBtn").disabled) triggerPreviewFetch();
+      return;
+    }
     const isPl = !!(matchedInfo && matchedInfo.is_playlist);
     if (isPl && state.selectedIndices.size === 0) {
-      errEl.textContent = "Please select at least 1 video from the playlist.";
+      errEl.textContent = t("err_select_pl_1");
       errEl.style.display = "block";
       return;
     }
@@ -2457,7 +2618,7 @@
       if (!isSubsOnly && state.newSubSource === "local") {
         subFileStr = $("newSubFileInput").value.trim();
         if (!subFileStr) {
-          errEl.textContent = "Please choose a local subtitle file (.srt, .ass, .vtt) or switch source to 'From video'.";
+          errEl.textContent = t("err_choose_local_sub");
           errEl.style.display = "block";
           return;
         }
@@ -2470,7 +2631,7 @@
           subLangsStr = manualTxt || Array.from(state.newSubSelected).join(",");
         }
         if (!subLangsStr) {
-          errEl.textContent = "Please select at least 1 subtitle language.";
+          errEl.textContent = t("err_select_sub_lang");
           errEl.style.display = "block";
           return;
         }
@@ -2681,9 +2842,9 @@
     const res = await api().attach_subtitle_to_item(payload);
     if (res && res.ok) {
       closeAttachSubModal();
-      toast(payload.subtitle_mode === "hard" ? "Burning Hard-sub in queue..." : "Embedding Soft-sub...");
+      toast(payload.subtitle_mode === "hard" ? t("toast_burning_hard") : t("toast_embedding_soft"));
     } else {
-      errEl.textContent = (res && res.error) || "Could not start subtitle task.";
+      errEl.textContent = localizeBackendText((res && res.error) || "Could not start subtitle task.");
       errEl.style.display = "block";
     }
   }
@@ -3262,31 +3423,32 @@
       const btn = $("updateYtdlpBtn");
       const st = $("updateStatusText");
       btn.disabled = true;
-      btn.textContent = "Updating...";
+      btn.textContent = t("updating_btn");
       st.style.display = "block";
-      st.textContent = "Checking PyPI for latest yt-dlp[default] & curl_cffi...";
+      st.textContent = t("updating_btn");
       const res = await api().run_ytdlp_update();
       btn.disabled = false;
-      btn.textContent = "Update yt-dlp";
+      btn.textContent = t("update_ytdlp");
       st.textContent = res ? res.message : "Update finished";
     };
 
-    // Confirm Delete Modal
+    // Confirm Modal (Recycle Bin Delete OR Active Download Cancel)
     $("closeConfirmModal").onclick = closeDeleteConfirm;
     $("cancelConfirmBtn").onclick = closeDeleteConfirm;
     $("confirmModal").onclick = (e) => { if (e.target === $("confirmModal")) closeDeleteConfirm(); };
     $("okConfirmBtn").onclick = async () => {
-      const targetId = pendingDeleteItemId;
+      const targetId = pendingConfirmItemId;
+      const action = pendingConfirmAction;
       closeDeleteConfirm();
       if (targetId && api()) {
-        const res = await api().remove_item(targetId, true);
+        const res = await api().remove_item(targetId, action === "delete_disk");
         if (res && res.ok === false && res.error) {
-          toast(res.error);
+          toast(localizeBackendText(res.error));
         }
       }
     };
 
-    // Global Keyboard Shortcuts & Drag-Drop
+    // Global Keyboard Shortcuts (use e.code so Ctrl+N/F/V work on BOTH English & Persian keyboard layouts!)
     document.addEventListener("keydown", async (e) => {
       if (e.key === "Escape") {
         closeNewModal();
@@ -3298,18 +3460,19 @@
         $("ctxMenu").classList.remove("open");
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+      const keyLow = (e.key || "").toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyN" || keyLow === "n")) {
         e.preventDefault();
         openNewModal();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyF" || keyLow === "f")) {
         e.preventDefault();
         $("searchInput").focus();
         $("searchInput").select();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyV" || keyLow === "v")) {
         const tag = (document.activeElement && document.activeElement.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA") return;
         let clip = "";

@@ -1,7 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('ui', 'ui'), ('assets/mediadrop.ico', 'assets'), ('assets/mediadrop.png', 'assets'), ('assets/fonts/Vazirmatn.woff2', 'assets/fonts'), ('bin/aria2c.exe', 'bin')]
+datas = [('ui', 'ui'), ('assets/mediadrop.ico', 'assets'), ('assets/mediadrop.png', 'assets'), ('assets/fonts/Vazirmatn.woff2', 'assets/fonts')]
+if os.path.isfile('bin/aria2c.exe'):
+    datas.append(('bin/aria2c.exe', 'bin'))
 binaries = []
 hiddenimports = ['youtube_auth', 'subtitle_helper', 'proxy_helper', 'history_store', 'settings', 'downloader', 'taskbar_progress']
 tmp_ret = collect_all('webview')
