@@ -291,6 +291,190 @@ def extract_quality_sizes(formats: list[dict[str, Any]] | None, duration: int = 
     return sizes
 
 
+def _codec_short_name(mime: str, acodec: str, ext: str) -> tuple[str, str]:
+    """Return (display_codec, yt_dlp_ext) for an audio format."""
+    m = (mime or "").lower()
+    ac = (acodec or "").lower()
+    ex = (ext or "").lower()
+    if "ec-3" in m or "ec-3" in ac or "eac3" in ac:
+        return "Dolby (EC-3)", "m4a"
+    if "ac-3" in m or "ac-3" in ac or "ac3" in ac:
+        return "Dolby (AC-3)", "m4a"
+    if "opus" in m or "opus" in ac or ex == "opus":
+        return "OPUS", "webm"
+    if "mp4a" in m or "mp4a" in ac or "aac" in ac or "audio/mp4" in m or ex == "m4a":
+        return "M4A (AAC)", "m4a"
+    if "vorbis" in m or "vorbis" in ac:
+        return "Vorbis", "webm"
+    if ex:
+        return ex.upper(), ex
+    return "Audio", ""
+
+
+def extract_available_audio_tracks(formats: list[dict[str, Any]] | None, duration: int = 0) -> list[dict[str, Any]]:
+    """Extract selectable audio tracks (multi-language dubs & codecs/bitrates) like Seal."""
+    if not formats:
+        return []
+
+    raw_tracks: list[dict[str, Any]] = []
+    non_drc_itags: set[str] = set()
+
+    for f in formats:
+        if not isinstance(f, dict):
+            continue
+        vcodec = str(f.get("vcodec") or "")
+        acodec = str(f.get("acodec") or "")
+        mime = str(f.get("mimeType") or "").lower()
+        is_audio_only = mime.startswith("audio/") or (vcodec == "none" and acodec not in ("", "none"))
+        if not is_audio_only:
+            continue
+
+        fid = str(f.get("format_id") or f.get("itag") or "").strip()
+        is_drc = bool(f.get("isDrc")) or fid.endswith("-drc") or ("drc" in str(f.get("format_note") or "").lower())
+        base_fid = fid[:-4] if fid.endswith("-drc") else fid
+        if not is_drc and base_fid:
+            non_drc_itags.add(base_fid)
+
+        # Bitrate in kbps
+        abr = 0
+        for bkey, scale in (("abr", 1.0), ("tbr", 1.0), ("averageBitrate", 0.001), ("bitrate", 0.001)):
+            bv = f.get(bkey)
+            if bv:
+                try:
+                    val = int(round(float(bv) * scale))
+                    if val > 0:
+                        abr = val
+                        break
+                except (TypeError, ValueError):
+                    pass
+
+        codec_lbl, ext_key = _codec_short_name(mime, acodec, str(f.get("ext") or ""))
+        try:
+            ch = int(f.get("audioChannels") or f.get("audio_channels") or 0)
+        except (TypeError, ValueError):
+            ch = 0
+        if ch >= 6:
+            codec_lbl = f"{codec_lbl} 5.1"
+        sz = _estimate_format_bytes(f, duration)
+
+        # Language & track metadata (YouTube watch JSON uses `audioTrack`, yt-dlp uses `language` + `format_note`)
+        at = f.get("audioTrack") if isinstance(f.get("audioTrack"), dict) else {}
+        disp_name = str(at.get("displayName") or "").strip()
+        at_id = str(at.get("id") or "").strip()
+        lang_code = ""
+        if at_id:
+            lang_code = at_id.split(".", 1)[0].strip()
+        if not lang_code:
+            lang_code = str(f.get("language") or "").strip()
+
+        note = str(f.get("format_note") or "").strip()
+        low_meta = f"{disp_name} {note}".lower()
+        is_desc = "descriptive" in low_meta or at_id.endswith(".5")
+        is_orig = (
+            "original" in low_meta
+            or at_id.endswith(".4")
+            or bool(at.get("audioIsDefault"))
+            or (int(f.get("language_preference") or 0) > 0)
+        )
+        is_default = bool(at.get("audioIsDefault")) or is_orig
+
+        if not disp_name and lang_code:
+            disp_name = lang_code.upper()
+            if "original" in low_meta:
+                disp_name = f"{disp_name} (Original)"
+            elif "dubbed" in low_meta:
+                disp_name = f"{disp_name} (Dubbed)"
+
+        raw_tracks.append(
+            {
+                "fid": fid,
+                "base_fid": base_fid,
+                "is_drc": is_drc,
+                "abr": abr,
+                "codec": codec_lbl,
+                "ext": ext_key,
+                "size_bytes": sz,
+                "lang": lang_code,
+                "disp_name": disp_name,
+                "is_orig": is_orig,
+                "is_desc": is_desc,
+                "is_default": is_default,
+            }
+        )
+
+    if not raw_tracks:
+        return []
+
+    # Filter out DRC twins when normal counterpart exists
+    filtered = [t for t in raw_tracks if not (t["is_drc"] and t["base_fid"] in non_drc_itags)]
+    if not filtered:
+        filtered = raw_tracks
+
+    distinct_langs = {t["lang"].lower() for t in filtered if t["lang"]}
+    has_multi_lang = len(distinct_langs) > 1
+
+    # Deduplicate cleanly so the picker stays crisp like Seal
+    dedup: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for t in filtered:
+        if has_multi_lang:
+            kind = "desc" if t["is_desc"] else ("orig" if t["is_orig"] else "dub")
+            key = (t["lang"].lower(), kind, t["ext"])
+        else:
+            key = (t["fid"] or f"{t['ext']}_{t['abr']}",)
+        prev = dedup.get(key)
+        if prev is None or (t["abr"], t["size_bytes"]) > (prev["abr"], prev["size_bytes"]):
+            dedup[key] = t
+
+    tracks_list = list(dedup.values())
+
+    def _sort_key(t: dict[str, Any]) -> tuple[Any, ...]:
+        if has_multi_lang:
+            lang_low = t["lang"].lower()
+            # Original first, then Persian/English priority, then alphabetical, then highest bitrate
+            lang_prio = 0 if t["is_orig"] else (1 if lang_low.startswith("fa") else (2 if lang_low.startswith("en") else 3))
+            return (lang_prio, 1 if t["is_desc"] else 0, t["disp_name"].lower(), -t["abr"])
+        return (-t["abr"], 0 if t["ext"] == "m4a" else 1, -t["size_bytes"])
+
+    tracks_list.sort(key=_sort_key)
+
+    out: list[dict[str, Any]] = []
+    for t in tracks_list:
+        abr_str = f"{t['abr']}k" if t["abr"] > 0 else ""
+        sz_str = f" (~{format_bytes(t['size_bytes'])})" if t["size_bytes"] > 0 else ""
+        codec_part = f"{t['codec']} {abr_str}".strip()
+
+        if has_multi_lang and t["lang"]:
+            kind = "desc" if t["is_desc"] else ("orig" if t["is_orig"] else "dub")
+            selector = f"lang:{t['lang']}:{t['ext']}:{kind}"
+            name_part = t["disp_name"] or t["lang"].upper()
+            if t["is_orig"] and "original" not in name_part.lower():
+                name_part = f"{name_part} (Original)"
+            label = f"{name_part}  •  {codec_part}{sz_str}"
+            short_label = f"{t['lang'].upper()} • {t['codec'].split()[0]}"
+        else:
+            fid = t["fid"]
+            selector = f"id:{fid}" if fid else (f"lang:{t['lang']}:{t['ext']}:orig" if t["lang"] else "auto")
+            prefix = f"{t['disp_name']}  •  " if (t["disp_name"] and t["lang"] and len(t["disp_name"]) > 3) else ""
+            label = f"{prefix}{codec_part}{sz_str}"
+            short_label = f"{t['codec'].split()[0]} {abr_str}".strip()
+
+        out.append(
+            {
+                "selector": selector,
+                "label": label,
+                "short_label": short_label,
+                "ext": t["ext"],
+                "abr": t["abr"],
+                "lang": t["lang"],
+                "is_default": t["is_default"],
+                "is_multi_lang": has_multi_lang,
+                "size_bytes": t["size_bytes"],
+            }
+        )
+
+    return out
+
+
 class DownloadPaused(Exception):
     """Raised when user pauses or closes the app while keeping partial files."""
 
@@ -316,6 +500,7 @@ class MediaInfo:
     available_subtitles: list[dict[str, Any]] = field(default_factory=list)
     available_qualities: list[str] = field(default_factory=list)
     quality_sizes: dict[str, int] = field(default_factory=dict)
+    available_audio_tracks: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------
@@ -707,7 +892,7 @@ def download_thumbnail(url: str, item_id: str, proxy: ResolvedProxy | None = Non
         if proxy:
             if proxy.active and proxy.aria2_proxy:
                 handlers.append(urllib.request.ProxyHandler({"http": proxy.aria2_proxy, "https": proxy.aria2_proxy}))
-            elif proxy.mode == "direct":
+            else:
                 handlers.append(urllib.request.ProxyHandler({}))
         opener = urllib.request.build_opener(*handlers)
         req = urllib.request.Request(fast_url, headers={"User-Agent": "Mozilla/5.0"})
@@ -742,7 +927,7 @@ def fetch_youtube_oembed_fast(url: str, proxy: ResolvedProxy | None = None) -> M
     if proxy:
         if proxy.active and proxy.aria2_proxy:
             handlers.append(urllib.request.ProxyHandler({"http": proxy.aria2_proxy, "https": proxy.aria2_proxy}))
-        elif proxy.mode == "direct":
+        else:
             handlers.append(urllib.request.ProxyHandler({}))
     opener = urllib.request.build_opener(*handlers)
     try:
@@ -792,7 +977,7 @@ def _apply_network_opts(opts: dict[str, Any], proxy: ResolvedProxy | None, force
     if proxy:
         if proxy.active and proxy.ytdlp_proxy:
             opts["proxy"] = proxy.ytdlp_proxy
-        elif proxy.mode == "direct":
+        else:
             opts["proxy"] = ""
 
 
@@ -908,7 +1093,7 @@ def _fetch_youtube_watch_fast(
     if proxy:
         if proxy.active and proxy.ytdlp_proxy:
             proxies = {"http": proxy.ytdlp_proxy, "https": proxy.ytdlp_proxy}
-        elif proxy.mode == "direct":
+        else:
             proxies = {"http": "", "https": ""}
 
     watch_url = f"https://www.youtube.com/watch?v={vid_id}&hl=en&bpctr=9999999999"
@@ -986,6 +1171,7 @@ def _fetch_youtube_watch_fast(
     raw_formats = list(sd.get("adaptiveFormats") or []) + list(sd.get("formats") or [])
     avail_qualities = extract_available_qualities(raw_formats)
     qual_sizes = extract_quality_sizes(raw_formats, duration=duration)
+    avail_audio = extract_available_audio_tracks(raw_formats, duration=duration)
 
     manual_subs, auto_subs = _build_yt_caption_maps(player_resp)
     thumb = f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg"
@@ -1026,6 +1212,7 @@ def _fetch_youtube_watch_fast(
         available_subtitles=avail_subs,
         available_qualities=avail_qualities,
         quality_sizes=qual_sizes,
+        available_audio_tracks=avail_audio,
     )
 
 
@@ -1148,6 +1335,7 @@ def fetch_info(
     avail_subs = [] if is_playlist else extract_available_subtitles(info)
     avail_quals = [] if is_playlist else extract_available_qualities(info.get("formats"))
     qual_sizes = {} if is_playlist else extract_quality_sizes(info.get("formats"), duration=duration)
+    avail_audio = [] if is_playlist else extract_available_audio_tracks(info.get("formats"), duration=duration)
 
     return MediaInfo(
         url=url,
@@ -1165,6 +1353,7 @@ def fetch_info(
         available_subtitles=avail_subs,
         available_qualities=avail_quals,
         quality_sizes=qual_sizes,
+        available_audio_tracks=avail_audio,
     )
 
 
@@ -1173,11 +1362,48 @@ def fetch_info(
 # ------------------------------------------------------------------
 
 
+def _build_custom_audio_expr(audio_track: str) -> str:
+    """Build a resilient yt-dlp audio format selector from our UI audio_track token."""
+    tok = (audio_track or "").strip()
+    if not tok or tok == "auto":
+        return ""
+    if tok.startswith("id:"):
+        fid = re.sub(r"[^A-Za-z0-9_.-]", "", tok[3:])
+        return f"({fid}/bestaudio)" if fid else ""
+    if tok.startswith("lang:"):
+        parts = tok.split(":")
+        lang = re.sub(r"[^A-Za-z0-9_-]", "", parts[1] if len(parts) > 1 else "")
+        ext = re.sub(r"[^A-Za-z0-9]", "", parts[2] if len(parts) > 2 else "")
+        kind = (parts[3] if len(parts) > 3 else "").lower()
+        if not lang:
+            return ""
+        base_lang = lang.split("-", 1)[0]
+        cands: list[str] = []
+        if kind == "orig":
+            if ext:
+                cands.append(f"bestaudio[language={lang}][format_note*=original][ext={ext}]")
+            cands.append(f"bestaudio[language={lang}][format_note*=original]")
+        if ext:
+            cands.append(f"bestaudio[language={lang}][ext={ext}]")
+        cands.append(f"bestaudio[language={lang}]")
+        if base_lang and base_lang != lang:
+            if ext:
+                cands.append(f"bestaudio[language^={base_lang}][ext={ext}]")
+            cands.append(f"bestaudio[language^={base_lang}]")
+        elif ext:
+            cands.append(f"bestaudio[language^={lang}][ext={ext}]")
+            cands.append(f"bestaudio[language^={lang}]")
+        cands.append("bestaudio")
+        return "(" + "/".join(dict.fromkeys(cands)) + ")"
+    return ""
+
+
 def build_ydl_options(
     save_dir: str,
     mode: str = "video",
     fmt: str = "mp4",
     quality: str = "1080p",
+    audio_track: str = "",
     is_playlist: bool = False,
     playlist_items: str = "",
     skip_existing: bool = True,
@@ -1274,6 +1500,7 @@ def build_ydl_options(
         "_md_mode": mode,
         "_md_fmt": fmt,
         "_md_quality": quality,
+        "_md_audio_track": (audio_track or "").strip(),
         "_md_is_playlist": is_playlist,
         "_md_skip_existing": skip_existing,
         "_md_force_overwrite": force_overwrite,
@@ -1334,7 +1561,21 @@ def build_ydl_options(
         )
     else:
         max_h = parse_quality_max_height(quality)
-        if fmt == "mp4":
+        custom_audio = _build_custom_audio_expr(audio_track) if not is_playlist else ""
+        if custom_audio:
+            if fmt == "mp4":
+                if max_h:
+                    v_expr = f"(bestvideo[height<={max_h}][ext=mp4]/bestvideo[height<={max_h}])"
+                    opts["format"] = f"{v_expr}+{custom_audio}/best[height<={max_h}]/best"
+                else:
+                    v_expr = "(bestvideo[ext=mp4]/bestvideo)"
+                    opts["format"] = f"{v_expr}+{custom_audio}/best"
+            else:
+                if max_h:
+                    opts["format"] = f"bestvideo[height<={max_h}]+{custom_audio}/best[height<={max_h}]/best"
+                else:
+                    opts["format"] = f"bestvideo+{custom_audio}/best"
+        elif fmt == "mp4":
             if max_h:
                 opts["format"] = (
                     f"bestvideo[height<={max_h}][ext=mp4]+bestaudio[ext=m4a]/"
@@ -1418,7 +1659,7 @@ def _cleanup_part_files(paths: list[Path]) -> None:
 
 
 # In-memory cache of resolved direct stream URLs (YouTube URLs stay valid ~6h via `expire=`) for instant <0.2s Resume!
-_TURBO_STREAM_CACHE: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+_TURBO_STREAM_CACHE: dict[tuple[str, str, str, str, str, str], dict[str, Any]] = {}
 
 
 def clear_turbo_stream_cache() -> None:
@@ -1487,7 +1728,8 @@ def _try_turbo_aria2_download(
     if proxy and proxy.active and proxy.is_socks_only and not proxy.aria2_proxy:
         return None
 
-    cache_key = (url.strip(), mode, fmt, quality, save_dir)
+    audio_track = str(raw_opts.get("_md_audio_track") or "")
+    cache_key = (url.strip(), mode, fmt, quality, audio_track, save_dir)
     used_cache = False
     cached = _TURBO_STREAM_CACHE.get(cache_key) if _allow_cache else None
 
@@ -1614,7 +1856,7 @@ def _try_turbo_aria2_download(
         aria_cmd.append("--disable-ipv6=true")
     if proxy and proxy.active and proxy.aria2_proxy:
         aria_cmd.append(f"--all-proxy={proxy.aria2_proxy}")
-    elif proxy and proxy.mode == "direct":
+    elif proxy:
         aria_cmd.append("--all-proxy=")
     if slow_mode and slow_mbs > 0:
         limit_bytes = max(64 * 1024, int(slow_mbs * 1024 * 1024))

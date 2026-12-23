@@ -48,6 +48,7 @@ from subtitle_helper import (
     download_subtitles_for_url,
     embed_soft_subtitles,
 )
+from taskbar_progress import TaskbarProgress, compute_taskbar_progress
 from youtube_auth import is_signed_in, launch_signin_process, sign_out
 
 UI_DIR = BUNDLE_DIR / "ui"
@@ -159,13 +160,30 @@ class MediaDropController:
         self._preview_cache: dict[tuple[str, bool | None], tuple[float, dict[str, Any]]] = {}
         self._closing = False
         self._push_lock = threading.Lock()
+        self._taskbar = TaskbarProgress()
+        self._hwnd: int = 0
+        self._ffmpeg_installing = False
 
     def _bind_window(self, window: webview.Window) -> None:
         self._window = window
         window.events.closing += self._on_closing
         window.events.loaded += self._on_loaded
 
+    def _attach_taskbar(self, hwnd: int) -> None:
+        if hwnd:
+            self._hwnd = hwnd
+            apply_win32_dark_titlebar(hwnd, self._settings.theme == "dark")
+            self._taskbar.attach(hwnd)
+            self._sync_taskbar_progress()
+
+    def _sync_taskbar_progress(self) -> None:
+        if self._closing:
+            return
+        mode, comp, tot = compute_taskbar_progress(self._store.all())
+        self._taskbar.set_progress(mode, comp, tot)
+
     def _on_loaded(self) -> None:
+        self._sync_taskbar_progress()
         if self._settings.auto_resume_on_startup:
             threading.Timer(0.5, self.resume_all).start()
 
@@ -236,6 +254,7 @@ class MediaDropController:
         }
 
     def _push_full_state(self) -> None:
+        self._sync_taskbar_progress()
         if self._closing or not self._window:
             return
         snap = self.get_initial_state()
@@ -243,6 +262,7 @@ class MediaDropController:
         self._eval_js_safe(js)
 
     def _push_item_patch(self, item_id: str, include_engine: bool = False) -> None:
+        self._sync_taskbar_progress()
         if self._closing or not self._window:
             return
         item = self._store.get(item_id)
@@ -546,15 +566,26 @@ class MediaDropController:
         return {"ok": True, "id": work_id}
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
-        for k, v in (patch or {}).items():
+        patch = patch or {}
+        for k, v in patch.items():
             if hasattr(self._settings, k):
                 setattr(self._settings, k, v)
-        if patch and patch.get("slow_mode") is True and "turbo_mode" not in patch:
-            # Keep turbo connections active or let slow_mode cap overall bandwidth cleanly
-            pass
         self._settings.__post_init__()
         save_settings(self._settings)
-        if patch and any(k in patch for k in ("proxy_mode", "custom_proxy", "cookies_source", "cookies_file")):
+
+        # Sync native Windows titlebar dark/light chrome instantaneously (<1ms)
+        if "theme" in patch and self._hwnd:
+            apply_win32_dark_titlebar(self._hwnd, self._settings.theme == "dark")
+
+        # Fast-path for pure visual toggles: avoid spawning ffmpeg/aria2 subprocesses or interrupting the 60fps theme transition!
+        fast_ui_keys = {"theme", "language", "speed_unit", "turbo_mode", "slow_mode"}
+        if patch and set(patch.keys()).issubset(fast_ui_keys):
+            if set(patch.keys()) == {"theme"}:
+                return {"ok": True}
+            self._push_full_state()
+            return {"ok": True}
+
+        if any(k in patch for k in ("proxy_mode", "custom_proxy", "cookies_source", "cookies_file")):
             self._preview_cache.clear()
             clear_turbo_stream_cache()
         self._ffmpeg_ok, self._ffmpeg_ver = check_ffmpeg()
@@ -744,6 +775,100 @@ class MediaDropController:
         self._push_full_state()
         return {"ok": ok, "message": msg}
 
+    def install_ffmpeg(self) -> dict[str, Any]:
+        """Download and install official FFmpeg Essentials (ffmpeg.exe + ffprobe.exe) into APP_DIR/bin with live progress."""
+        if self._ffmpeg_installing:
+            return {"ok": False, "error": "Installation already in progress."}
+        self._ffmpeg_installing = True
+
+        def _push_status(st: str, pct: float = 0.0, detail: str = "") -> None:
+            payload = {"state": st, "percent": round(pct, 1), "detail": detail}
+            self._eval_js_safe(
+                f"window.__onFfmpegInstall && window.__onFfmpegInstall({json.dumps(payload, ensure_ascii=True)});"
+            )
+
+        def _worker() -> None:
+            import tempfile
+            import urllib.request
+            import zipfile
+
+            zip_url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+            tmp_zip = Path(tempfile.gettempdir()) / f"mediadrop_ffmpeg_{os.getpid()}.zip"
+            try:
+                _push_status("downloading", 0.0, "Connecting to ffmpeg builds...")
+                px = self._current_proxy()
+                handlers: list[Any] = []
+                if px.active and px.aria2_proxy:
+                    handlers.append(urllib.request.ProxyHandler({"http": px.aria2_proxy, "https": px.aria2_proxy}))
+                else:
+                    handlers.append(urllib.request.ProxyHandler({}))
+                opener = urllib.request.build_opener(*handlers)
+                req = urllib.request.Request(zip_url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
+
+                with opener.open(req, timeout=30) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    done = 0
+                    last_emit = 0.0
+                    with tmp_zip.open("wb") as out_f:
+                        while True:
+                            if self._closing:
+                                return
+                            chunk = resp.read(131072)
+                            if not chunk:
+                                break
+                            out_f.write(chunk)
+                            done += len(chunk)
+                            now = time.monotonic()
+                            if now - last_emit >= 0.15 or (total > 0 and done >= total):
+                                last_emit = now
+                                pct = (done / total * 100.0) if total > 0 else 0.0
+                                detail = (
+                                    f"{format_bytes(done)} / {format_bytes(total)}"
+                                    if total > 0
+                                    else format_bytes(done)
+                                )
+                                _push_status("downloading", pct, detail)
+
+                _push_status("extracting", 100.0, "Extracting ffmpeg.exe...")
+                bin_dir = APP_DIR / "bin"
+                bin_dir.mkdir(parents=True, exist_ok=True)
+                extracted_ffmpeg = False
+
+                with zipfile.ZipFile(tmp_zip, "r") as zf:
+                    for member in zf.infolist():
+                        name = Path(member.filename).name.lower()
+                        if name in ("ffmpeg.exe", "ffprobe.exe"):
+                            target = bin_dir / name
+                            tmp_bin = bin_dir / f"{name}.tmp"
+                            with zf.open(member, "r") as src, tmp_bin.open("wb") as dst:
+                                shutil.copyfileobj(src, dst, length=262144)
+                            os.replace(tmp_bin, target)
+                            if name == "ffmpeg.exe":
+                                extracted_ffmpeg = True
+
+                if not extracted_ffmpeg:
+                    raise RuntimeError("ffmpeg.exe was not found inside the downloaded archive.")
+
+                self._ffmpeg_ok, self._ffmpeg_ver = check_ffmpeg()
+                if not self._ffmpeg_ok:
+                    raise RuntimeError("FFmpeg extracted but verification failed.")
+
+                _push_status("done", 100.0, self._ffmpeg_ver)
+                self._push_full_state()
+            except Exception as exc:
+                err_msg = str(exc).splitlines()[0] if str(exc) else "Download failed"
+                _push_status("error", 0.0, err_msg[:110])
+            finally:
+                self._ffmpeg_installing = False
+                try:
+                    if tmp_zip.exists():
+                        tmp_zip.unlink()
+                except Exception:
+                    pass
+
+        threading.Thread(target=_worker, name="FFmpegInstaller", daemon=True).start()
+        return {"ok": True}
+
     def open_external_url(self, url: str) -> None:
         clean = (url or "").strip()
         if clean.startswith(("http://", "https://")):
@@ -875,9 +1000,9 @@ class MediaDropController:
                 self._settings.default_video_quality = qual
                 self._settings.subtitle_mode = sub_mode
                 self._settings.subtitle_font_size = sub_font_size
+                self._settings.subtitles = has_subs
                 if has_subs and sub_source == "video" and sub_langs:
                     self._settings.subtitle_langs = sub_langs
-            self._settings.subtitles = has_subs
         self._settings.download_playlist = is_playlist
         save_settings(self._settings)
 
@@ -891,6 +1016,10 @@ class MediaDropController:
 
         clip_start = str(payload.get("clip_start") or "").strip() if (not is_playlist and mode != "subtitles") else ""
         clip_end = str(payload.get("clip_end") or "").strip() if (not is_playlist and mode != "subtitles") else ""
+        audio_track = str(payload.get("audio_track") or "").strip() if (not is_playlist and mode == "video") else ""
+        if audio_track == "auto":
+            audio_track = ""
+        audio_track_label = str(payload.get("audio_track_label") or "").strip() if audio_track else ""
 
         item = DownloadItem(
             url=url,
@@ -904,6 +1033,8 @@ class MediaDropController:
             mode=mode,
             format=fmt,
             quality=qual,
+            audio_track=audio_track,
+            audio_track_label=audio_track_label,
             save_dir=save_dir,
             is_playlist=is_playlist,
             playlist_items=playlist_items_spec if is_playlist else "",
@@ -1065,6 +1196,7 @@ class MediaDropController:
                     mode=item.mode,
                     fmt=item.format,
                     quality=item.quality,
+                    audio_track=item.audio_track,
                     is_playlist=item.is_playlist,
                     playlist_items=item.playlist_items,
                     skip_existing=item.skip_existing,
@@ -1141,6 +1273,8 @@ class MediaDropController:
                         item.skipped_count = int(data.get("skipped_count") or item.skipped_count)
 
                     now = time.monotonic()
+                    if pause_event.is_set() or cancel_event.is_set():
+                        return
                     if now - self._last_save_ts.get(item_id, 0.0) >= 2.0:
                         self._last_save_ts[item_id] = now
                         self._store.save()
@@ -1248,6 +1382,7 @@ class MediaDropController:
 
     def _on_closing(self) -> None:
         self._closing = True
+        self._taskbar.close()
         for pause_ev, _cancel_ev in list(self._active_controls.values()):
             pause_ev.set()
         for t in list(self._active_threads.values()):
@@ -1264,22 +1399,74 @@ def set_windows_app_id(app_id: str = "MediaDrop.Desktop.App.1") -> None:
         pass
 
 
-def apply_win32_window_icon(window: webview.Window, icon_path: Path) -> None:
-    """Force BOTH small (titlebar) and big (taskbar / Alt+Tab) Win32 HICONs on the pywebview window."""
-    if not icon_path.is_file():
-        return
+def get_win32_window_hwnd(window: webview.Window) -> int:
     try:
-        hwnd = 0
         native = getattr(window, "native", None)
         if native is not None:
             handle = getattr(native, "Handle", None)
             if handle is not None:
-                hwnd = int(handle.ToInt64()) if hasattr(handle, "ToInt64") else int(handle)
-        if not hwnd:
-            hwnd = ctypes.windll.user32.FindWindowW(None, window.title)
-        if not hwnd:
-            return
+                return int(handle.ToInt64()) if hasattr(handle, "ToInt64") else int(handle)
+        return int(ctypes.windll.user32.FindWindowW(None, window.title) or 0)
+    except Exception:
+        return 0
 
+
+def apply_win32_dark_titlebar(hwnd: int, is_dark: bool) -> None:
+    """Sync native Windows 10/11 titlebar chrome with MediaDrop Light/Dark theme via DWM + Win10 immediate repaint."""
+    if not hwnd:
+        return
+    try:
+        val = ctypes.c_int(1 if is_dark else 0)
+        dwmapi = ctypes.windll.dwmapi
+        applied = False
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win11/Win10 20H1+ and legacy 1903+)
+            res = dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                ctypes.c_uint(attr),
+                ctypes.byref(val),
+                ctypes.sizeof(val),
+            )
+            if res == 0:
+                applied = True
+                break
+        if applied:
+            # Windows 10 DWM caches the non-client titlebar until an activation/frame redraw occurs!
+            user32 = ctypes.windll.user32
+            WM_NCACTIVATE = 0x0086
+            SWP_NOSIZE = 0x0001
+            SWP_NOMOVE = 0x0002
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+            SWP_FRAMECHANGED = 0x0020
+            hwnd_ptr = ctypes.c_void_p(hwnd)
+            user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+            user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            user32.GetAncestor.restype = ctypes.c_void_p
+            fg = user32.GetForegroundWindow()
+            fg_root = user32.GetAncestor(ctypes.c_void_p(fg), 2) if fg else 0
+            is_fg = (fg == hwnd) or (fg_root == hwnd)
+            user32.SendMessageW(hwnd_ptr, WM_NCACTIVATE, ctypes.c_void_p(0), ctypes.c_void_p(0))
+            if is_fg:
+                user32.SendMessageW(hwnd_ptr, WM_NCACTIVATE, ctypes.c_void_p(1), ctypes.c_void_p(0))
+            user32.SetWindowPos(
+                hwnd_ptr,
+                ctypes.c_void_p(0),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+    except Exception:
+        pass
+
+
+def apply_win32_window_icon(window: webview.Window, icon_path: Path) -> int:
+    """Force BOTH small (titlebar) and big (taskbar / Alt+Tab) Win32 HICONs on the pywebview window."""
+    hwnd = get_win32_window_hwnd(window)
+    if not hwnd or not icon_path.is_file():
+        return hwnd
+    try:
         IMAGE_ICON = 1
         LR_LOADFROMFILE = 0x00000010
         WM_SETICON = 0x0080
@@ -1301,6 +1488,68 @@ def apply_win32_window_icon(window: webview.Window, icon_path: Path) -> None:
             user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, h_big)
     except Exception:
         pass
+    return hwnd
+
+
+def is_webview2_installed() -> bool:
+    """Fast Windows Registry check for Microsoft Edge WebView2 Runtime."""
+    try:
+        import winreg
+
+        guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+        paths = [
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{guid}"),
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
+            (winreg.HKEY_CURRENT_USER, rf"Software\Microsoft\EdgeUpdate\Clients\{guid}"),
+        ]
+        for root, subkey in paths:
+            try:
+                with winreg.OpenKey(root, subkey) as k:
+                    pv, _ = winreg.QueryValueEx(k, "pv")
+                    if pv and str(pv).strip() and str(pv).strip() != "0.0.0.0":
+                        return True
+            except OSError:
+                continue
+    except Exception:
+        return True
+    return False
+
+
+def ensure_webview2_runtime() -> bool:
+    """Prompt user with a native Windows dialog to auto-install Edge WebView2 Runtime if missing on older Win10."""
+    if is_webview2_installed():
+        return True
+    MB_YESNO = 0x04
+    MB_ICONINFORMATION = 0x40
+    IDYES = 6
+    choice = ctypes.windll.user32.MessageBoxW(
+        0,
+        "MediaDrop needs Microsoft Edge WebView2 Runtime to run.\n\n"
+        "Click Yes to download and install it automatically (~1.7 MB).",
+        "MediaDrop — Missing Prerequisite",
+        MB_YESNO | MB_ICONINFORMATION,
+    )
+    if choice != IDYES:
+        return False
+    import tempfile
+    import urllib.request
+    import webbrowser
+
+    url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+    setup_path = Path(tempfile.gettempdir()) / "MicrosoftEdgeWebview2Setup.exe"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            setup_path.write_bytes(resp.read())
+        subprocess.run([str(setup_path)], check=False)
+        try:
+            setup_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return is_webview2_installed()
+    except Exception:
+        webbrowser.open("https://developer.microsoft.com/en-us/microsoft-edge/webview2/")
+        return False
 
 
 def main() -> None:
@@ -1313,6 +1562,8 @@ def main() -> None:
         raise SystemExit(yt_auth_main(sys.argv[2:]))
 
     set_windows_app_id()
+    if not ensure_webview2_runtime():
+        return
     parser = argparse.ArgumentParser(description="MediaDrop Desktop Downloader")
     parser.add_argument("--smoke-screenshot", default="", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -1326,17 +1577,19 @@ def main() -> None:
         js_api=controller,
         width=1060,
         height=660,
-        min_size=(880, 520),
+        min_size=(640, 480),
         background_color=bg_color,
         text_select=False,
     )
     controller._bind_window(window)
 
     def after_start() -> None:
-        # Apply crisp Win32 big + small icons so Windows Taskbar & Alt+Tab show MediaDrop instead of Python
+        # Apply crisp Win32 big + small icons and bind Windows Taskbar progress bar (ITaskbarList3)
         for delay in (0.15, 0.6):
             time.sleep(delay)
-            apply_win32_window_icon(window, ICON_PATH)
+            hwnd = apply_win32_window_icon(window, ICON_PATH)
+            if hwnd:
+                controller._attach_taskbar(hwnd)
         if not args.smoke_screenshot:
             return
         time.sleep(1.6)

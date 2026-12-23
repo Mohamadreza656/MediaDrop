@@ -222,9 +222,15 @@ def resolve_proxy(proxy_mode: str = "system", custom_proxy: str = "") -> Resolve
             return res
         return ResolvedProxy(mode="v2ray", active=False, ytdlp_proxy="", aria2_proxy="", label="v2ray off")
 
-    # Default: "system" -> Follow Windows System Proxy (v2rayN 'Set System Proxy') live!
+    # Default: "system" -> Auto (Windows System Proxy / v2rayN + Windscribe/VPN/Direct)
     enabled, server = read_windows_registry_proxy()
     if enabled and server:
+        # If registry points to a local proxy (e.g. 127.0.0.1:10808), verify it is actually alive!
+        # Prevents errors if user closed v2ray without turning off Windows System Proxy (e.g. switched to Windscribe/Direct).
+        hp = _extract_host_port_from_reg(server)
+        if hp and hp[0] in ("127.0.0.1", "localhost", "::1"):
+            if probe_port_protocol(hp[0], hp[1]) is None:
+                return ResolvedProxy(mode="system", active=False, ytdlp_proxy="", aria2_proxy="", label="Direct")
         res = _normalize_proxy_url(server)
         res.mode = "system"
         return res

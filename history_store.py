@@ -29,6 +29,8 @@ class DownloadItem:
     mode: str = "video"  # "video" | "audio"
     format: str = "mp4"
     quality: str = "1080p"
+    audio_track: str = ""
+    audio_track_label: str = ""
     save_dir: str = ""
     is_playlist: bool = False
     playlist_items: str = ""  # Optional 1-based selection e.g. "1,3,5-10"

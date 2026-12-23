@@ -31,8 +31,9 @@
       </div>
 
       <div class="topbar-right">
-        <button class="btn btn-ghost" id="clearDoneBtn" type="button" style="display:none;" data-i18n="clear_done">
-          Clear done
+        <button class="btn btn-ghost clear-done-btn" id="clearDoneBtn" type="button" style="display:none;" title="Clear done">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+          <span data-i18n="clear_done">Clear done</span>
         </button>
 
         <button class="btn lang-btn" id="langBtn" type="button" title="Switch language (English / فارسی)">
@@ -47,17 +48,28 @@
           <span class="proxy-tag" id="proxyBadge">VPN</span>
         </div>
 
-        <button class="btn" id="openFolderBtn" type="button">
+        <button class="btn" id="openFolderBtn" type="button" title="Open folder">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <span data-i18n="open_folder">Open folder</span>
         </button>
 
-        <button class="btn btn-primary" id="newDownloadBtn" type="button" title="Ctrl+N">
+        <button class="btn btn-primary" id="newDownloadBtn" type="button" title="New download (Ctrl+N)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           <span data-i18n="new_download">New download</span>
         </button>
       </div>
     </header>
+
+    <!-- FFmpeg Missing Prerequisite Banner (auto-hidden once FFmpeg is available) -->
+    <div class="prereq-banner" id="ffmpegBanner">
+      <div class="prereq-left">
+        <span class="prereq-text" id="ffmpegBannerText" data-i18n="ffmpeg_banner_text">⚠️ FFmpeg is not installed — required for HD video, MP3 &amp; subtitles.</span>
+        <span class="hint-text" id="ffmpegBannerDetail" style="display:none;" dir="ltr"></span>
+      </div>
+      <div class="resume-actions">
+        <button class="btn btn-primary btn-sm" id="installFfmpegBannerBtn" type="button" data-i18n="install_ffmpeg">Install FFmpeg (Auto)</button>
+      </div>
+    </div>
 
     <!-- Resume Banner -->
     <div class="resume-banner" id="resumeBanner">
@@ -119,8 +131,8 @@
         <div class="modal-title" data-i18n="new_download">New download</div>
         <button class="btn btn-icon btn-ghost" id="closeNewModal" type="button">✕</button>
       </div>
-      <div class="modal-body">
-        <div>
+      <div class="modal-body new-modal-body" id="newModalBody">
+        <div class="link-input-block">
           <label class="field-label" data-i18n="media_link">Media or playlist link</label>
           <div class="input-row">
             <input type="text" class="text-input ltr-input" id="urlInput" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
@@ -129,165 +141,197 @@
           </div>
         </div>
 
-        <div class="preview-card" id="previewCard">
-          <div class="preview-thumb" id="previewThumb">▶</div>
-          <div class="preview-info">
-            <div class="preview-title" id="previewTitle">Paste a link to preview or start immediately</div>
-            <div class="preview-sub" id="previewMeta">Supports YouTube & 1,000+ sites</div>
-            <div style="display:flex;gap:6px;margin-top:5px;" id="previewActionsRow">
-              <button class="btn btn-primary btn-xs" id="inlineSigninBtn" type="button" style="display:none;" data-i18n="signin_yt">Sign in to YouTube</button>
-              <button class="btn btn-xs" id="switchPlaylistModeBtn" type="button" style="display:none;">Load full playlist</button>
+        <!-- Subtle Hairline Loading Bar (shown ONLY while fetching preview) -->
+        <div class="reveal-wrap reveal-tight" id="previewLoadingReveal">
+          <div class="reveal-inner">
+            <div class="preview-loading-bar">
+              <div class="preview-loading-track"><div class="preview-loading-fill"></div></div>
+              <span class="preview-loading-text" data-i18n="fetching_info">Fetching media info...</span>
             </div>
           </div>
         </div>
 
-        <!-- Smart Duplicate Banner (ONLY shown when a single file is already downloaded!) -->
-        <div class="dup-banner" id="dupBanner">
-          <div class="dup-text">
-            <div class="dup-title" id="dupTitle">Already downloaded</div>
-            <div class="dup-sub" id="dupSub">This file already exists in your downloads folder.</div>
-          </div>
-          <div class="dup-actions">
-            <button class="btn btn-sm" id="dupOpenBtn" type="button" data-i18n="open_file">Open file</button>
+        <!-- Preview Card (hidden until a real preview or YouTube sign-in prompt exists!) -->
+        <div class="reveal-wrap" id="previewCardReveal">
+          <div class="reveal-inner">
+            <div class="preview-card" id="previewCard">
+              <div class="preview-thumb" id="previewThumb">▶</div>
+              <div class="preview-info">
+                <div class="preview-title" id="previewTitle"></div>
+                <div class="preview-sub" id="previewMeta"></div>
+                <div style="display:flex;gap:6px;margin-top:5px;" id="previewActionsRow">
+                  <button class="btn btn-primary btn-xs" id="inlineSigninBtn" type="button" style="display:none;" data-i18n="signin_yt">Sign in to YouTube</button>
+                  <button class="btn btn-xs" id="switchPlaylistModeBtn" type="button" style="display:none;">Load full playlist</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="segmented seg-large">
-          <button class="seg-btn active" id="modeVideoBtn" type="button" data-i18n="mode_video">Video</button>
-          <button class="seg-btn" id="modeAudioBtn" type="button" data-i18n="mode_audio">Audio only</button>
-          <button class="seg-btn" id="modeSubsBtn" type="button" data-i18n="mode_subs">Subtitles only</button>
-        </div>
+        <!-- Always-visible Download Options (familiar layout, zero modal jumping) -->
+        <div class="new-options-stack">
+          <!-- Smart Duplicate Banner (ONLY shown when a single file is already downloaded!) -->
+          <div class="dup-banner" id="dupBanner">
+            <div class="dup-text">
+              <div class="dup-title" id="dupTitle">Already downloaded</div>
+              <div class="dup-sub" id="dupSub">This file already exists in your downloads folder.</div>
+            </div>
+            <div class="dup-actions">
+              <button class="btn btn-sm" id="dupOpenBtn" type="button" data-i18n="open_file">Open file</button>
+            </div>
+          </div>
 
-        <div class="grid-2" id="formatQualityGrid">
+          <div class="segmented seg-large">
+            <button class="seg-btn active" id="modeVideoBtn" type="button" data-i18n="mode_video">Video</button>
+            <button class="seg-btn" id="modeAudioBtn" type="button" data-i18n="mode_audio">Audio only</button>
+            <button class="seg-btn" id="modeSubsBtn" type="button" data-i18n="mode_subs">Subtitles only</button>
+          </div>
+
+          <div class="grid-2" id="formatQualityGrid">
+            <div>
+              <label class="field-label" id="formatFieldLabel" data-i18n="format">Format</label>
+              <select class="select-input" id="formatSelect"></select>
+            </div>
+            <div id="qualityCol">
+              <div class="field-label-row">
+                <label class="field-label" data-i18n="quality" style="margin-bottom:0;">Quality</label>
+                <span class="size-badge" id="qualitySizeBadge" style="display:none;" dir="ltr"></span>
+              </div>
+              <select class="select-input" id="qualitySelect"></select>
+            </div>
+          </div>
+
+          <!-- Seal-style Audio Track Picker (smoothly revealed when video audio tracks load) -->
+          <div class="reveal-wrap reveal-flush" id="audioTrackReveal">
+            <div class="reveal-inner">
+              <div id="audioTrackRow">
+                <div class="field-label-row">
+                  <label class="field-label" data-i18n="audio_track" style="margin-bottom:0;">Audio track</label>
+                  <span class="pill pill-amber" id="audioTrackBadge" style="display:none;"></span>
+                </div>
+                <select class="select-input" id="audioTrackSelect"></select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Disk Space Warning Banner (ONLY shown when estimated size is close to or exceeds drive free space) -->
+          <div class="disk-warn-banner" id="diskWarnBanner">
+            <span class="disk-warn-icon">⚠️</span>
+            <span class="disk-warn-text" id="diskWarnText"></span>
+          </div>
+
+          <!-- Interactive Playlist Video Picker (placed BELOW Mode/Format/Quality so they stay immediately visible!) -->
+          <div class="pl-picker" id="playlistPicker">
+            <div class="pl-toolbar">
+              <div class="pl-stats">
+                <span id="plSelectedText">Selected: 0 / 0</span>
+                <span class="pill pill-amber" id="plSizeBadge" style="display:none;" dir="ltr"></span>
+                <span class="pill pill-green" id="plDupBadge" style="display:none;">0 downloaded</span>
+              </div>
+              <div class="pl-quick-btns">
+                <button class="btn btn-xs" id="plBtnAll" type="button" data-i18n="pl_all">All</button>
+                <button class="btn btn-xs" id="plBtnNone" type="button" data-i18n="pl_none">None</button>
+                <button class="btn btn-xs" id="plBtnInvert" type="button" data-i18n="pl_invert">Invert</button>
+                <button class="btn btn-xs" id="plBtnNew" type="button" style="display:none;" data-i18n="pl_only_new">Only new</button>
+              </div>
+            </div>
+            <div class="pl-filter-bar">
+              <input type="text" class="pl-mini-input" id="plSearchInput" data-i18n-ph="pl_search_ph" placeholder="Filter playlist titles... (Shift+Click for range)" style="flex:1;" />
+              <input type="text" class="pl-mini-input ltr-input" id="plRangeInput" data-i18n-ph="pl_range_ph" placeholder="Range: 1-10, 15" style="width:126px;" />
+              <button class="btn btn-xs" id="plApplyRangeBtn" type="button" data-i18n="apply">Apply</button>
+            </div>
+            <div class="pl-list" id="plList"></div>
+          </div>
+
+          <div class="checks-card" id="newChecksCard">
+            <label class="check-item" id="chkSubsWrap"><input type="checkbox" id="chkSubs" /><span data-i18n="add_subtitles">Add subtitles (Soft / Hard)</span></label>
+            <label class="check-item" id="chkClipWrap"><input type="checkbox" id="chkClip" /><span data-i18n="trim_clip">✂️ Trim / Clip</span></label>
+            <label class="check-item" id="chkThumbWrap"><input type="checkbox" id="chkThumb" /><span data-i18n="embed_cover">Embed cover art</span></label>
+            <label class="check-item" id="plSkipWrap" style="display:none;"><input type="checkbox" id="chkSkip" checked /><span data-i18n="skip_existing">Skip already downloaded</span></label>
+          </div>
+
+          <!-- Trim / Clip Time Range Panel -->
+          <div class="clip-panel" id="newClipPanel">
+            <div class="clip-grid">
+              <div>
+                <label class="field-label" data-i18n="clip_start">Start time</label>
+                <input type="text" class="text-input ltr-input" id="clipStartInput" placeholder="00:00" autocomplete="off" />
+              </div>
+              <div>
+                <label class="field-label" data-i18n="clip_end">End time</label>
+                <input type="text" class="text-input ltr-input" id="clipEndInput" placeholder="05:00" autocomplete="off" />
+              </div>
+            </div>
+            <div class="clip-meta-row">
+              <span class="hint-text" data-i18n="clip_hint">Format: MM:SS or HH:MM:SS — downloads only this exact segment.</span>
+              <span class="pill pill-amber" id="clipSummaryBadge" style="display:none;" dir="ltr"></span>
+            </div>
+          </div>
+
+          <!-- Subtitle Options Panel -->
+          <div class="sub-panel" id="newSubPanel">
+            <div class="sub-row" id="newSubModeRow">
+              <span class="sub-label" data-i18n="attach_style">Attach style</span>
+              <div class="segmented" id="newSubModeSeg">
+                <button class="seg-btn active" data-val="soft" type="button" data-i18n="soft_sub">Soft-sub</button>
+                <button class="seg-btn" data-val="hard" type="button" data-i18n="hard_sub">Hard-sub</button>
+                <button class="seg-btn" data-val="separate" type="button" data-i18n="srt_file">.srt file</button>
+              </div>
+            </div>
+
+            <div class="sub-row" id="newSubSourceRow">
+              <span class="sub-label" data-i18n="source">Source</span>
+              <div class="segmented" id="newSubSourceSeg">
+                <button class="seg-btn active" data-val="video" type="button" data-i18n="from_video">From video</button>
+                <button class="seg-btn" data-val="local" type="button" data-i18n="from_computer">From computer</button>
+              </div>
+            </div>
+
+            <!-- Source: From Video -->
+            <div id="newSubVideoBox" class="sub-source-box">
+              <div class="sub-picker-header">
+                <input type="text" class="pl-mini-input" id="newSubSearchInput" data-i18n-ph="sub_search_ph" placeholder="Search language (e.g. Persian, fa, English)..." style="flex:1;" />
+                <span class="hint-text" id="newSubCountHint"></span>
+              </div>
+              <div class="sub-chips" id="newSubChips"></div>
+              <div class="input-row" id="newSubManualLangRow" style="display:none;">
+                <input type="text" class="pl-mini-input ltr-input" id="newSubManualLangInput" data-i18n-ph="sub_codes_ph" placeholder="Language codes e.g. fa,en" style="flex:1;" />
+              </div>
+            </div>
+
+            <!-- Source: From Computer -->
+            <div id="newSubLocalBox" class="sub-source-box" style="display:none;">
+              <div class="input-row">
+                <input type="text" class="text-input ltr-input" id="newSubFileInput" data-i18n-ph="sub_file_ph" placeholder="Choose a .srt, .ass, or .vtt subtitle file..." readonly />
+                <button class="btn" id="newSubBrowseBtn" type="button" data-i18n="browse">Browse</button>
+              </div>
+            </div>
+
+            <!-- Hard-sub Font Size -->
+            <div class="sub-row" id="newSubFontRow" style="display:none;">
+              <span class="sub-label" data-i18n="burn_text_size">Burn text size</span>
+              <div class="segmented" id="newSubFontSeg">
+                <button class="seg-btn" data-val="small" type="button" data-i18n="size_small">Small</button>
+                <button class="seg-btn active" data-val="medium" type="button" data-i18n="size_medium">Medium</button>
+                <button class="seg-btn" data-val="large" type="button" data-i18n="size_large">Large</button>
+              </div>
+            </div>
+
+            <div class="hint-text" id="newSubHint"></div>
+          </div>
+
           <div>
-            <label class="field-label" id="formatFieldLabel" data-i18n="format">Format</label>
-            <select class="select-input" id="formatSelect"></select>
-          </div>
-          <div id="qualityCol">
-            <div class="field-label-row">
-              <label class="field-label" data-i18n="quality" style="margin-bottom:0;">Quality</label>
-              <span class="size-badge" id="qualitySizeBadge" style="display:none;" dir="ltr"></span>
-            </div>
-            <select class="select-input" id="qualitySelect"></select>
-          </div>
-        </div>
-
-        <!-- Disk Space Warning Banner (ONLY shown when estimated size is close to or exceeds drive free space) -->
-        <div class="disk-warn-banner" id="diskWarnBanner">
-          <span class="disk-warn-icon">⚠️</span>
-          <span class="disk-warn-text" id="diskWarnText"></span>
-        </div>
-
-        <!-- Interactive Playlist Video Picker (placed BELOW Mode/Format/Quality so they stay immediately visible!) -->
-        <div class="pl-picker" id="playlistPicker">
-          <div class="pl-toolbar">
-            <div class="pl-stats">
-              <span id="plSelectedText">Selected: 0 / 0</span>
-              <span class="pill pill-amber" id="plSizeBadge" style="display:none;" dir="ltr"></span>
-              <span class="pill pill-green" id="plDupBadge" style="display:none;">0 downloaded</span>
-            </div>
-            <div class="pl-quick-btns">
-              <button class="btn btn-xs" id="plBtnAll" type="button" data-i18n="pl_all">All</button>
-              <button class="btn btn-xs" id="plBtnNone" type="button" data-i18n="pl_none">None</button>
-              <button class="btn btn-xs" id="plBtnInvert" type="button" data-i18n="pl_invert">Invert</button>
-              <button class="btn btn-xs" id="plBtnNew" type="button" style="display:none;" data-i18n="pl_only_new">Only new</button>
-            </div>
-          </div>
-          <div class="pl-filter-bar">
-            <input type="text" class="pl-mini-input" id="plSearchInput" data-i18n-ph="pl_search_ph" placeholder="Filter playlist titles... (Shift+Click for range)" style="flex:1;" />
-            <input type="text" class="pl-mini-input ltr-input" id="plRangeInput" data-i18n-ph="pl_range_ph" placeholder="Range: 1-10, 15" style="width:126px;" />
-            <button class="btn btn-xs" id="plApplyRangeBtn" type="button" data-i18n="apply">Apply</button>
-          </div>
-          <div class="pl-list" id="plList"></div>
-        </div>
-
-        <div class="checks-card" id="newChecksCard">
-          <label class="check-item" id="chkSubsWrap"><input type="checkbox" id="chkSubs" /><span data-i18n="add_subtitles">Add subtitles (Soft / Hard)</span></label>
-          <label class="check-item" id="chkClipWrap"><input type="checkbox" id="chkClip" /><span data-i18n="trim_clip">✂️ Trim / Clip</span></label>
-          <label class="check-item" id="chkThumbWrap"><input type="checkbox" id="chkThumb" /><span data-i18n="embed_cover">Embed cover art</span></label>
-          <label class="check-item" id="plSkipWrap" style="display:none;"><input type="checkbox" id="chkSkip" checked /><span data-i18n="skip_existing">Skip already downloaded</span></label>
-        </div>
-
-        <!-- Trim / Clip Time Range Panel -->
-        <div class="clip-panel" id="newClipPanel">
-          <div class="clip-grid">
-            <div>
-              <label class="field-label" data-i18n="clip_start">Start time</label>
-              <input type="text" class="text-input ltr-input" id="clipStartInput" placeholder="00:00" autocomplete="off" />
-            </div>
-            <div>
-              <label class="field-label" data-i18n="clip_end">End time</label>
-              <input type="text" class="text-input ltr-input" id="clipEndInput" placeholder="05:00" autocomplete="off" />
-            </div>
-          </div>
-          <div class="clip-meta-row">
-            <span class="hint-text" data-i18n="clip_hint">Format: MM:SS or HH:MM:SS — downloads only this exact segment.</span>
-            <span class="pill pill-amber" id="clipSummaryBadge" style="display:none;" dir="ltr"></span>
-          </div>
-        </div>
-
-        <!-- Subtitle Options Panel -->
-        <div class="sub-panel" id="newSubPanel">
-          <div class="sub-row" id="newSubModeRow">
-            <span class="sub-label" data-i18n="attach_style">Attach style</span>
-            <div class="segmented" id="newSubModeSeg">
-              <button class="seg-btn active" data-val="soft" type="button" data-i18n="soft_sub">Soft-sub</button>
-              <button class="seg-btn" data-val="hard" type="button" data-i18n="hard_sub">Hard-sub</button>
-              <button class="seg-btn" data-val="separate" type="button" data-i18n="srt_file">.srt file</button>
-            </div>
-          </div>
-
-          <div class="sub-row" id="newSubSourceRow">
-            <span class="sub-label" data-i18n="source">Source</span>
-            <div class="segmented" id="newSubSourceSeg">
-              <button class="seg-btn active" data-val="video" type="button" data-i18n="from_video">From video</button>
-              <button class="seg-btn" data-val="local" type="button" data-i18n="from_computer">From computer</button>
-            </div>
-          </div>
-
-          <!-- Source: From Video -->
-          <div id="newSubVideoBox" class="sub-source-box">
-            <div class="sub-picker-header">
-              <input type="text" class="pl-mini-input" id="newSubSearchInput" data-i18n-ph="sub_search_ph" placeholder="Search language (e.g. Persian, fa, English)..." style="flex:1;" />
-              <span class="hint-text" id="newSubCountHint"></span>
-            </div>
-            <div class="sub-chips" id="newSubChips"></div>
-            <div class="input-row" id="newSubManualLangRow" style="display:none;">
-              <input type="text" class="pl-mini-input ltr-input" id="newSubManualLangInput" data-i18n-ph="sub_codes_ph" placeholder="Language codes e.g. fa,en" style="flex:1;" />
-            </div>
-          </div>
-
-          <!-- Source: From Computer -->
-          <div id="newSubLocalBox" class="sub-source-box" style="display:none;">
+            <label class="field-label" data-i18n="save_to_folder">Save to folder</label>
             <div class="input-row">
-              <input type="text" class="text-input ltr-input" id="newSubFileInput" data-i18n-ph="sub_file_ph" placeholder="Choose a .srt, .ass, or .vtt subtitle file..." readonly />
-              <button class="btn" id="newSubBrowseBtn" type="button" data-i18n="browse">Browse</button>
+              <input type="text" class="text-input ltr-input" id="saveDirInput" />
+              <button class="btn" id="browseSaveDirBtn" type="button" data-i18n="browse">Browse</button>
             </div>
-          </div>
-
-          <!-- Hard-sub Font Size -->
-          <div class="sub-row" id="newSubFontRow" style="display:none;">
-            <span class="sub-label" data-i18n="burn_text_size">Burn text size</span>
-            <div class="segmented" id="newSubFontSeg">
-              <button class="seg-btn" data-val="small" type="button" data-i18n="size_small">Small</button>
-              <button class="seg-btn active" data-val="medium" type="button" data-i18n="size_medium">Medium</button>
-              <button class="seg-btn" data-val="large" type="button" data-i18n="size_large">Large</button>
-            </div>
-          </div>
-
-          <div class="hint-text" id="newSubHint"></div>
-        </div>
-
-        <div>
-          <label class="field-label" data-i18n="save_to_folder">Save to folder</label>
-          <div class="input-row">
-            <input type="text" class="text-input ltr-input" id="saveDirInput" />
-            <button class="btn" id="browseSaveDirBtn" type="button" data-i18n="browse">Browse</button>
           </div>
         </div>
 
         <div class="error-text" id="newModalError"></div>
       </div>
+
       <div class="modal-footer">
         <span class="hint-text" id="newFooterHint"></span>
         <div class="footer-right">
@@ -320,7 +364,7 @@
             <div class="settings-row">
               <span data-i18n="proxy_mode">Proxy mode</span>
               <select class="select-input" id="setProxyMode" style="width:260px;">
-                <option value="system" data-i18n="proxy_opt_system">Follow Windows System Proxy (v2ray)</option>
+                <option value="system" data-i18n="proxy_opt_system">Auto (System Proxy / VPN / Direct)</option>
                 <option value="v2ray" data-i18n="proxy_opt_v2ray">Always use local v2ray port (auto)</option>
                 <option value="custom" data-i18n="proxy_opt_custom">Custom HTTP / SOCKS5 proxy</option>
                 <option value="direct" data-i18n="proxy_opt_direct">Direct connection (no proxy)</option>
@@ -466,7 +510,10 @@
                 <div class="hint-text" id="aria2VerText">Aria2c: --</div>
                 <div class="hint-text" id="ffmpegVerText">FFmpeg: --</div>
               </div>
-              <button class="btn" id="updateYtdlpBtn" type="button" data-i18n="update_ytdlp">Update yt-dlp</button>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-primary" id="installFfmpegSettingsBtn" type="button" style="display:none;" data-i18n="install_ffmpeg_short">Install FFmpeg</button>
+                <button class="btn" id="updateYtdlpBtn" type="button" data-i18n="update_ytdlp">Update yt-dlp</button>
+              </div>
             </div>
             <div class="hint-text" id="updateStatusText" style="display:none;"></div>
           </div>
