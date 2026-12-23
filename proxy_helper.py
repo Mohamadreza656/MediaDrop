@@ -7,8 +7,12 @@ v2rayN's 'Set System Proxy' mode or local mixed/HTTP/SOCKS5 ports on Windows.
 from __future__ import annotations
 
 import socket
+import urllib.error
 import urllib.parse
+import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
 
 COMMON_LOCAL_PROXY_PORTS = (10808, 10809, 2080, 2081, 7890, 1080)
 
@@ -155,26 +159,37 @@ def _normalize_proxy_url(raw: str) -> ResolvedProxy:
         port = int(u.port or 10808)
         scheme = (u.scheme or "http").lower()
     except Exception:
-        return ResolvedProxy(mode="custom", active=True, ytdlp_proxy=s, aria2_proxy="", label=s)
+        return ResolvedProxy(mode="custom", active=True, ytdlp_proxy=s, aria2_proxy="", label="Custom proxy")
 
+    auth_prefix = ""
+    if u.username is not None:
+        user_enc = urllib.parse.quote(urllib.parse.unquote(u.username), safe="")
+        if u.password is not None:
+            pass_enc = urllib.parse.quote(urllib.parse.unquote(u.password), safe="")
+            auth_prefix = f"{user_enc}:{pass_enc}@"
+        else:
+            auth_prefix = f"{user_enc}@"
+
+    host_fmt = f"[{host}]" if (":" in host and not host.startswith("[")) else host
     is_local = host in ("127.0.0.1", "localhost", "::1")
 
     # If local and scheme wasn't explicitly socks, verify whether port is mixed/HTTP or pure SOCKS5
-    if is_local and not explicit_scheme:
+    if is_local and not explicit_scheme and not auth_prefix:
         proto = probe_port_protocol(host, port)
         if proto == "socks5":
             scheme = "socks5h"
 
-    label = f"{host}:{port}"
+    # Never expose credentials inside the UI badge label
+    label = f"{host_fmt}:{port}"
     if scheme.startswith("socks"):
-        ytdlp_url = f"socks5h://{host}:{port}"
+        ytdlp_url = f"socks5h://{auth_prefix}{host_fmt}:{port}"
         aria2_url = ""
-        # Check if this port itself is actually a v2ray mixed port (accepts HTTP too!), or port+1 is HTTP
-        if is_local:
+        # Check if this local port itself is actually a v2ray mixed port (accepts HTTP too!), or port+1 is HTTP
+        if is_local and not auth_prefix:
             if probe_port_protocol(host, port) == "http":
-                aria2_url = f"http://{host}:{port}"
+                aria2_url = f"http://{host_fmt}:{port}"
             elif probe_port_protocol(host, port + 1) == "http":
-                aria2_url = f"http://{host}:{port + 1}"
+                aria2_url = f"http://{host_fmt}:{port + 1}"
         return ResolvedProxy(
             mode="custom",
             active=True,
@@ -184,7 +199,8 @@ def _normalize_proxy_url(raw: str) -> ResolvedProxy:
             is_socks_only=not bool(aria2_url),
         )
 
-    http_url = f"http://{host}:{port}"
+    http_scheme = "https" if scheme == "https" else "http"
+    http_url = f"{http_scheme}://{auth_prefix}{host_fmt}:{port}"
     return ResolvedProxy(
         mode="custom",
         active=True,
@@ -236,3 +252,146 @@ def resolve_proxy(proxy_mode: str = "system", custom_proxy: str = "") -> Resolve
         return res
 
     return ResolvedProxy(mode="system", active=False, ytdlp_proxy="", aria2_proxy="", label="Direct")
+
+
+def _curl_proxies_for(proxy: ResolvedProxy | None) -> dict[str, str] | None:
+    if proxy is None:
+        return None
+    if proxy.active and proxy.ytdlp_proxy:
+        return {"http": proxy.ytdlp_proxy, "https": proxy.ytdlp_proxy}
+    return {"http": "", "https": ""}
+
+
+def _build_urllib_opener(proxy: ResolvedProxy | None) -> urllib.request.OpenerDirector:
+    """Fallback opener for HTTP/Direct proxies (raises if pure SOCKS5 is requested without curl_cffi)."""
+    if proxy and proxy.active:
+        if proxy.is_socks_only and not proxy.aria2_proxy:
+            raise RuntimeError("SOCKS5 proxy requires curl_cffi runtime.")
+        px_url = proxy.aria2_proxy or proxy.ytdlp_proxy
+        parsed = urllib.parse.urlparse(px_url)
+        handlers: list[Any] = [urllib.request.ProxyHandler({"http": px_url, "https": px_url})]
+        if parsed.username is not None:
+            pwd_mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+            host_port = f"{parsed.hostname}:{parsed.port}" if parsed.port else (parsed.hostname or "")
+            user = urllib.parse.unquote(parsed.username)
+            pw = urllib.parse.unquote(parsed.password or "")
+            for uri in (px_url, host_port, f"http://{host_port}", f"https://{host_port}"):
+                if uri:
+                    pwd_mgr.add_password(None, uri, user, pw)
+            handlers.append(urllib.request.ProxyBasicAuthHandler(pwd_mgr))
+        return urllib.request.build_opener(*handlers)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def http_get_bytes(
+    url: str,
+    proxy: ResolvedProxy | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 12.0,
+) -> tuple[int, bytes]:
+    """Proxy-safe HTTP GET supporting SOCKS5, authenticated HTTP proxies, and Direct mode without leaks."""
+    req_headers = dict(headers or {})
+    req_headers.setdefault("User-Agent", "Mozilla/5.0")
+    try:
+        from curl_cffi import requests as c_req
+    except ImportError:
+        c_req = None  # type: ignore[assignment]
+
+    if c_req is not None:
+        resp = c_req.get(
+            url,
+            headers=req_headers,
+            proxies=_curl_proxies_for(proxy),
+            timeout=timeout,
+            allow_redirects=True,
+        )
+        try:
+            return int(resp.status_code), bytes(resp.content)
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+    opener = _build_urllib_opener(proxy)
+    req = urllib.request.Request(url, headers=req_headers)
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 200) or 200), resp.read()
+    except urllib.error.HTTPError as he:
+        return int(he.code), he.read() if he.fp else b""
+
+
+def http_download_to_file(
+    url: str,
+    dest_path: Path,
+    proxy: ResolvedProxy | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 30.0,
+    on_progress: Callable[[int, int], None] | None = None,
+    should_abort: Callable[[], bool] | None = None,
+) -> str:
+    """Stream-download a binary archive through active HTTP/SOCKS5/authenticated proxy while computing SHA-256."""
+    import hashlib
+
+    req_headers = dict(headers or {})
+    req_headers.setdefault("User-Agent", "Mozilla/5.0")
+    hasher = hashlib.sha256()
+
+    try:
+        from curl_cffi import requests as c_req
+    except ImportError:
+        c_req = None  # type: ignore[assignment]
+
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if c_req is not None:
+        resp = c_req.get(
+            url,
+            headers=req_headers,
+            proxies=_curl_proxies_for(proxy),
+            timeout=timeout,
+            allow_redirects=True,
+            stream=True,
+        )
+        try:
+            if int(resp.status_code) >= 400:
+                raise RuntimeError(f"HTTP {resp.status_code} while downloading {Path(url).name}")
+            raw_cl = resp.headers.get("Content-Length") or resp.headers.get("content-length") or "0"
+            total = int(raw_cl) if str(raw_cl).isdigit() else 0
+            done = 0
+            with dest_path.open("wb") as out_f:
+                for chunk in resp.iter_content(chunk_size=131072):
+                    if should_abort and should_abort():
+                        raise InterruptedError("Download aborted")
+                    if not chunk:
+                        continue
+                    out_f.write(chunk)
+                    hasher.update(chunk)
+                    done += len(chunk)
+                    if on_progress:
+                        on_progress(done, total)
+            return hasher.hexdigest().lower()
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+    opener = _build_urllib_opener(proxy)
+    req = urllib.request.Request(url, headers=req_headers)
+    with opener.open(req, timeout=timeout) as resp:
+        total = int(resp.headers.get("Content-Length") or 0)
+        done = 0
+        with dest_path.open("wb") as out_f:
+            while True:
+                if should_abort and should_abort():
+                    raise InterruptedError("Download aborted")
+                chunk = resp.read(131072)
+                if not chunk:
+                    break
+                out_f.write(chunk)
+                hasher.update(chunk)
+                done += len(chunk)
+                if on_progress:
+                    on_progress(done, total)
+    return hasher.hexdigest().lower()

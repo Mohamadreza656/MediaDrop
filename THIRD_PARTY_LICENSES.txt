@@ -1,0 +1,87 @@
+MediaDrop — Third-Party Software & Asset Licenses
+=================================================
+
+MediaDrop itself is released under the MIT License (see LICENSE).
+It bundles or optionally downloads/interacts with the following open-source
+components, each governed by its respective license:
+
+-------------------------------------------------------------------------------
+1. Vazirmatn Font (bundled in assets/fonts/Vazirmatn.woff2)
+-------------------------------------------------------------------------------
+Author:  Saber Rastikerdar and contributors
+Source:  https://github.com/rastikerdar/vazirmatn
+License: SIL Open Font License, Version 1.1 (OFL-1.1)
+         https://openfontlicense.org
+
+Copyright (c) 2015, Saber Rastikerdar (rastikerdar@gmail.com).
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+-------------------------------------------------------------------------------
+2. aria2 (aria2c.exe — bundled in standalone Windows builds)
+-------------------------------------------------------------------------------
+Author:  Tatsuhiro Tsujikawa and contributors
+Source:  https://github.com/aria2/aria2
+License: GNU General Public License v2.0 or later (GPL-2.0-or-later) with
+         OpenSSL Linking Exception
+         https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+aria2 is invoked by MediaDrop solely as a separate command-line subprocess over
+localhost JSON-RPC. Complete corresponding source code for aria2 is available at
+https://github.com/aria2/aria2/releases.
+
+-------------------------------------------------------------------------------
+3. FFmpeg (optional external binary; downloadable via in-app auto-installer)
+-------------------------------------------------------------------------------
+Author:  FFmpeg developers (Windows builds packaged by Gyan Doshi / gyan.dev)
+Source:  https://ffmpeg.org  |  https://github.com/FFmpeg/FFmpeg
+Builds:  https://www.gyan.dev/ffmpeg/builds/
+License: GNU Lesser General Public License v2.1+ (LGPL-2.1-or-later) or
+         GNU General Public License v2.0+ / v3.0+ (GPL) depending on build
+         configuration (gyan.dev release-essentials builds are licensed under
+         GPLv3: https://www.gnu.org/licenses/gpl-3.0.html).
+
+FFmpeg is NOT bundled inside MediaDrop; when installed by the user or via the
+in-app downloader, it resides as a standalone executable and is invoked strictly
+as an external subprocess.
+
+-------------------------------------------------------------------------------
+4. Deno JavaScript Runtime (optional external binary; downloadable in-app)
+-------------------------------------------------------------------------------
+Author:  Deno Land Inc. and contributors
+Source:  https://github.com/denoland/deno
+License: MIT License (https://github.com/denoland/deno/blob/main/LICENSE.md)
+
+-------------------------------------------------------------------------------
+5. yt-dlp & yt-dlp-ejs
+-------------------------------------------------------------------------------
+Author:  yt-dlp contributors
+Source:  https://github.com/yt-dlp/yt-dlp
+License: The Unlicense (Public Domain)
+
+-------------------------------------------------------------------------------
+6. pywebview
+-------------------------------------------------------------------------------
+Author:  Roman Sirokov and contributors
+Source:  https://github.com/r0x0r/pywebview
+License: BSD 3-Clause License
+
+-------------------------------------------------------------------------------
+7. pythonnet & clr-loader
+-------------------------------------------------------------------------------
+Author:  Python.NET contributors
+Source:  https://github.com/pythonnet/pythonnet
+License: MIT License
+
+-------------------------------------------------------------------------------
+8. curl_cffi
+-------------------------------------------------------------------------------
+Author:  Yifei Kong and contributors
+Source:  https://github.com/lexiforest/curl_cffi
+License: MIT License
+
+-------------------------------------------------------------------------------
+9. Pillow (PIL Fork)
+-------------------------------------------------------------------------------
+Author:  Jeffrey A. Clark (Alex) and contributors
+Source:  https://github.com/python-pillow/Pillow
+License: MIT-CMU License

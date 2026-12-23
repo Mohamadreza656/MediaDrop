@@ -53,6 +53,10 @@
       installing_ffmpeg: "Installing... {pct}%",
       extracting_ffmpeg: "Extracting FFmpeg...",
       ffmpeg_installed_toast: "FFmpeg installed and ready!",
+      install_deno_short: "Install Deno (JS)",
+      installing_deno: "Deno... {pct}%",
+      extracting_deno: "Extracting Deno...",
+      deno_installed_toast: "Deno JS runtime installed and ready!",
       active_n: "{n} active",
       resume_all: "▶ Resume all",
       resume_banner_one: "1 paused download saved — resume right where you left off.",
@@ -263,6 +267,10 @@
       installing_ffmpeg: "در حال نصب... {pct}٪",
       extracting_ffmpeg: "در حال استخراج FFmpeg...",
       ffmpeg_installed_toast: "FFmpeg با موفقیت نصب و آماده شد!",
+      install_deno_short: "نصب Deno (موتور JS)",
+      installing_deno: "نصب Deno... {pct}٪",
+      extracting_deno: "در حال استخراج Deno...",
+      deno_installed_toast: "موتور جاوااسکریپت Deno نصب و آماده شد!",
       active_n: "{n} فعال",
       resume_all: "▶ ادامه همه",
       resume_banner_one: "۱ دانلود متوقف‌شده ذخیره شده — دقیقاً از ادامه دانلود کنید.",
@@ -572,6 +580,8 @@
       ffmpeg_ver: "",
       aria2_ok: true,
       aria2_ver: "",
+      js_ok: true,
+      js_ver: "",
       ytdlp_ver: "",
       signed_in: false,
       disk_free: "",
@@ -971,10 +981,10 @@
       : formatDuration(it.duration);
 
     const curThumbSrc = el.dataset.thumbSrc || "";
-    const newThumbSrc = it.thumb_data || "";
+    const newThumbSrc = (it.thumb_data && String(it.thumb_data).startsWith("data:image/")) ? String(it.thumb_data) : "";
     if (newThumbSrc && newThumbSrc !== curThumbSrc) {
       el.dataset.thumbSrc = newThumbSrc;
-      thumbBox.innerHTML = `<img src="${newThumbSrc}" alt="" />` + (badgeText ? `<span class="thumb-badge">${escapeHtml(badgeText)}</span>` : "");
+      thumbBox.innerHTML = `<img src="${escapeHtml(newThumbSrc)}" alt="" />` + (badgeText ? `<span class="thumb-badge">${escapeHtml(badgeText)}</span>` : "");
     } else if (!newThumbSrc && !el.dataset.placeholderSet) {
       el.dataset.placeholderSet = "1";
       thumbBox.innerHTML = (it.mode === "audio" ? ICONS.audio : ICONS.video) + (badgeText ? `<span class="thumb-badge">${escapeHtml(badgeText)}</span>` : "");
@@ -1872,7 +1882,7 @@
     $("qualityCol").style.display = isSubsOnly ? "none" : "block";
     $("formatQualityGrid").style.gridTemplateColumns = isSubsOnly ? "1fr" : "1fr 1fr";
 
-    fmtSel.innerHTML = fmts.map((f) => `<option value="${f.value}">${f.label}</option>`).join("");
+    fmtSel.innerHTML = fmts.map((f) => `<option value="${escapeHtml(f.value)}">${escapeHtml(f.label)}</option>`).join("");
 
     const validValues = fmts.map((f) => f.value);
     const savedTab = state.tabPrefs && state.tabPrefs[mode];
@@ -2219,6 +2229,10 @@
   async function recheckLocalDuplicate() {
     if (!state.fetchedInfo || !api()) return;
     const info = state.fetchedInfo;
+    const qual = state.newMode === "subtitles" ? "" : ($("qualitySelect") ? $("qualitySelect").value : "");
+    const aTrack = (state.newMode === "video" && !info.is_playlist && $("audioTrackSelect") && $("audioTrackSelect").value !== "auto")
+      ? $("audioTrackSelect").value
+      : "";
     const dup = await api().check_url_duplicate(
       info.url,
       info.title,
@@ -2226,7 +2240,9 @@
       info.is_playlist,
       state.playlistEntries,
       $("saveDirInput").value.trim(),
-      $("formatSelect").value
+      $("formatSelect").value,
+      qual,
+      aTrack
     );
     if (dup) {
       state.duplicateInfo = dup;
@@ -2282,8 +2298,8 @@
       }
     }
     $("previewMeta").textContent = parts.join("  •  ") || "Ready to download";
-    if (res.thumb_data) {
-      $("previewThumb").innerHTML = `<img src="${res.thumb_data}" alt="" />`;
+    if (res.thumb_data && String(res.thumb_data).startsWith("data:image/")) {
+      $("previewThumb").innerHTML = `<img src="${escapeHtml(res.thumb_data)}" alt="" />`;
     } else {
       $("previewThumb").innerHTML = getPreviewPlaceholderSvg();
     }
@@ -2292,6 +2308,8 @@
     renderDuplicateAndPlaylistUI();
     renderNewSubPanel();
     renderClipPanel();
+    // Re-verify duplicate status with the exact resolved quality dropdown value
+    recheckLocalDuplicate();
   }
 
   async function triggerPreviewFetch() {
@@ -2301,6 +2319,10 @@
     const seq = ++state.fetchSeq;
     const saveDir = $("saveDirInput").value.trim();
     const targetExt = $("formatSelect").value;
+    const targetQual = state.newMode === "subtitles" ? "" : ($("qualitySelect") ? $("qualitySelect").value : "");
+    const targetAudio = (state.newMode === "video" && $("audioTrackSelect") && $("audioTrackSelect").value !== "auto")
+      ? $("audioTrackSelect").value
+      : "";
 
     const isSameUrl = !!(state.fetchedInfo && state.fetchedInfo.url === url);
     $("fetchInfoBtn").disabled = true;
@@ -2327,7 +2349,7 @@
       // Check warm in-memory cache first (<1ms for BOTH single videos AND playlists!)
       if (state.wantPlaylist === null) {
         try {
-          const qres = await api().quick_preview_url(url, saveDir, targetExt);
+          const qres = await api().quick_preview_url(url, saveDir, targetExt, targetQual, targetAudio);
           if (seq !== state.fetchSeq) return;
           if (qres && qres.ok && qres.from_cache && qres.info) {
             if (qres.engine) {
@@ -2343,7 +2365,7 @@
       // Show sleek hairline loading bar only when a network fetch is actually running
       setPreviewLoadingVisible(true);
 
-      const res = await api().preview_url(url, state.wantPlaylist, saveDir, targetExt);
+      const res = await api().preview_url(url, state.wantPlaylist, saveDir, targetExt, targetQual, targetAudio);
       if (seq !== state.fetchSeq) return;
       setPreviewLoadingVisible(false);
       if (res.engine) {
@@ -2367,8 +2389,16 @@
           $("inlineSigninBtn").style.display = "inline-flex";
           setPreviewCardVisible(true);
         } else {
-          // Site has no preview (e.g. direct file or unsupported preview) — keep UI clean and ready to download!
-          setPreviewCardVisible(false);
+          // Site has no preview or returned an error (e.g. non-YouTube login required) — surface error cleanly if informative
+          if (res.error && !res.error.toLowerCase().includes("could not read media info")) {
+            $("previewThumb").innerHTML = getPreviewPlaceholderSvg();
+            $("previewTitle").textContent = t("preview_failed_title");
+            $("previewMeta").textContent = res.error;
+            $("inlineSigninBtn").style.display = "none";
+            setPreviewCardVisible(true);
+          } else {
+            setPreviewCardVisible(false);
+          }
           $("newFooterHint").textContent = t("preview_unavailable_hint");
         }
       }
@@ -2700,8 +2730,14 @@
     $("ytdlpVerText").textContent = `yt-dlp: ${state.engine.ytdlp_ver || "--"}`;
     $("aria2VerText").textContent = `Aria2c Turbo: ${state.engine.aria2_ok ? state.engine.aria2_ver : "Not found"}`;
     $("ffmpegVerText").textContent = `FFmpeg: ${state.engine.ffmpeg_ok ? state.engine.ffmpeg_ver : "Not found"}`;
+    if ($("jsRuntimeVerText")) {
+      $("jsRuntimeVerText").textContent = `JS Runtime: ${state.engine.js_ok ? state.engine.js_ver : "Not found (install Deno for full YouTube formats)"}`;
+    }
     if ($("installFfmpegSettingsBtn")) {
       $("installFfmpegSettingsBtn").style.display = state.engine.ffmpeg_ok ? "none" : "inline-flex";
+    }
+    if ($("installDenoSettingsBtn")) {
+      $("installDenoSettingsBtn").style.display = state.engine.js_ok ? "none" : "inline-flex";
     }
     $("updateStatusText").style.display = "none";
     $("settingsModal").classList.add("open");
@@ -2815,6 +2851,16 @@
     if ($("installFfmpegBannerBtn")) $("installFfmpegBannerBtn").onclick = startFfmpegInstall;
     if ($("installFfmpegSettingsBtn")) $("installFfmpegSettingsBtn").onclick = startFfmpegInstall;
 
+    if ($("installDenoSettingsBtn")) {
+      $("installDenoSettingsBtn").onclick = async () => {
+        if (!api()) return;
+        const btn = $("installDenoSettingsBtn");
+        btn.disabled = true;
+        btn.textContent = t("installing_deno", { pct: 0 });
+        await api().install_deno();
+      };
+    }
+
     $("resumeAllBtn").onclick = () => api() && api().resume_all();
     $("dismissBannerBtn").onclick = () => {
       state.bannerDismissed = true;
@@ -2871,11 +2917,14 @@
       if ($("chkClip").checked) renderClipPanel();
       if (state.fetchedInfo && state.fetchedInfo.is_playlist) {
         renderPlaylistRows();
+      } else {
+        recheckLocalDuplicate();
       }
     };
     $("audioTrackSelect").onchange = () => {
       saveCurrentTabPrefs();
       updateSizeIndicators();
+      recheckLocalDuplicate();
     };
     $("saveDirInput").onchange = () => {
       refreshTargetDriveFreeSpace();
@@ -3226,10 +3275,15 @@
     $("closeConfirmModal").onclick = closeDeleteConfirm;
     $("cancelConfirmBtn").onclick = closeDeleteConfirm;
     $("confirmModal").onclick = (e) => { if (e.target === $("confirmModal")) closeDeleteConfirm(); };
-    $("okConfirmBtn").onclick = () => {
+    $("okConfirmBtn").onclick = async () => {
       const targetId = pendingDeleteItemId;
       closeDeleteConfirm();
-      if (targetId && api()) api().remove_item(targetId, true);
+      if (targetId && api()) {
+        const res = await api().remove_item(targetId, true);
+        if (res && res.ok === false && res.error) {
+          toast(res.error);
+        }
+      }
     };
 
     // Global Keyboard Shortcuts & Drag-Drop
@@ -3367,6 +3421,37 @@
       if (b2) { b2.disabled = false; b2.textContent = t("install_ffmpeg_short"); }
       if (det) { det.style.display = "inline"; det.textContent = ev.detail || "Error"; }
       toast(ev.detail || "FFmpeg install failed");
+    }
+  };
+
+  window.__onDenoInstall = (ev) => {
+    if (!ev) return;
+    const btn = $("installDenoSettingsBtn");
+    const stText = $("updateStatusText");
+    if (ev.state === "downloading") {
+      const lbl = t("installing_deno", { pct: Math.round(ev.percent || 0) });
+      if (btn) { btn.disabled = true; btn.textContent = lbl; }
+      if (stText && $("settingsModal").classList.contains("open")) {
+        stText.style.display = "block";
+        stText.textContent = `${lbl} ${ev.detail || ""}`;
+      }
+    } else if (ev.state === "extracting") {
+      if (btn) { btn.disabled = true; btn.textContent = t("extracting_deno"); }
+    } else if (ev.state === "done") {
+      if (btn) { btn.disabled = false; btn.textContent = t("install_deno_short"); btn.style.display = "none"; }
+      if ($("jsRuntimeVerText")) $("jsRuntimeVerText").textContent = `JS Runtime: ${ev.detail || "Deno"}`;
+      if (stText && $("settingsModal").classList.contains("open")) {
+        stText.style.display = "block";
+        stText.textContent = t("deno_installed_toast");
+      }
+      toast(t("deno_installed_toast"));
+    } else if (ev.state === "error") {
+      if (btn) { btn.disabled = false; btn.textContent = t("install_deno_short"); }
+      if (stText && $("settingsModal").classList.contains("open")) {
+        stText.style.display = "block";
+        stText.textContent = ev.detail || "Deno install failed";
+      }
+      toast(ev.detail || "Deno install failed");
     }
   };
 

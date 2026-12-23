@@ -793,27 +793,28 @@ def embed_soft_subtitles(
             tmp_out.unlink()
         cmd.append(str(tmp_out))
 
-        proc = subprocess.Popen(
+        with subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             creationflags=creationflags,
-        )
-        while proc.poll() is None:
-            if cancel_event and cancel_event.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=2)
-                except Exception:
-                    proc.kill()
-                if tmp_out.exists():
-                    tmp_out.unlink(missing_ok=True)
-                raise SubtitleCancelled("Cancelled by user")
-            time.sleep(0.08)
+        ) as proc:
+            while proc.poll() is None:
+                if cancel_event and cancel_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except Exception:
+                        proc.kill()
+                    if tmp_out.exists():
+                        tmp_out.unlink(missing_ok=True)
+                    raise SubtitleCancelled("Cancelled by user")
+                time.sleep(0.08)
 
-        _, stderr_txt = proc.communicate()
-        if proc.returncode != 0:
+            _, stderr_txt = proc.communicate()
+            rc = proc.returncode
+        if rc != 0:
             if tmp_out.exists():
                 tmp_out.unlink(missing_ok=True)
             raise RuntimeError((stderr_txt or "FFmpeg soft-sub embed failed").strip()[:220])
@@ -907,7 +908,7 @@ def burn_hard_subtitle(
 
         cmd.append(str(tmp_out))
 
-        proc = subprocess.Popen(
+        with subprocess.Popen(
             cmd,
             cwd=str(work_dir),
             stdout=subprocess.PIPE,
@@ -916,63 +917,64 @@ def burn_hard_subtitle(
             encoding="utf-8",
             errors="replace",
             creationflags=creationflags,
-        )
+        ) as proc:
+            # Read stderr in background so pipes can never deadlock
+            stderr_chunks: list[str] = []
 
-        # Read stderr in background so pipes can never deadlock
-        stderr_chunks: list[str] = []
+            def _drain_stderr() -> None:
+                if proc.stderr:
+                    try:
+                        stderr_chunks.append(proc.stderr.read())
+                    except Exception:
+                        pass
 
-        def _drain_stderr() -> None:
-            if proc.stderr:
-                try:
-                    stderr_chunks.append(proc.stderr.read())
-                except Exception:
-                    pass
+            err_thread = threading.Thread(target=_drain_stderr, daemon=True)
+            err_thread.start()
 
-        err_thread = threading.Thread(target=_drain_stderr, daemon=True)
-        err_thread.start()
+            last_emit = 0.0
+            cur_pct = 0.0
+            if on_progress:
+                on_progress(0.0, "Burning subtitle (Hard-sub)...")
 
-        last_emit = 0.0
-        cur_pct = 0.0
-        if on_progress:
-            on_progress(0.0, "Burning subtitle (Hard-sub)...")
+            assert proc.stdout is not None
+            while True:
+                if cancel_event and cancel_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except Exception:
+                        proc.kill()
+                    err_thread.join(timeout=1.0)
+                    if tmp_out.exists():
+                        tmp_out.unlink(missing_ok=True)
+                    raise SubtitleCancelled("Cancelled by user")
 
-        assert proc.stdout is not None
-        while True:
-            if cancel_event and cancel_event.is_set():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=2)
-                except Exception:
-                    proc.kill()
-                if tmp_out.exists():
-                    tmp_out.unlink(missing_ok=True)
-                raise SubtitleCancelled("Cancelled by user")
+                line = proc.stdout.readline()
+                if not line:
+                    if proc.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                    continue
 
-            line = proc.stdout.readline()
-            if not line:
-                if proc.poll() is not None:
-                    break
-                time.sleep(0.05)
-                continue
+                line = line.strip()
+                if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                    raw_val = line.split("=", 1)[1].strip()
+                    if raw_val.isdigit() and duration > 0:
+                        sec = int(raw_val) / 1_000_000.0
+                        cur_pct = max(0.0, min(99.5, (sec / duration) * 100.0))
+                        now = time.monotonic()
+                        if on_progress and (now - last_emit) >= 0.18:
+                            last_emit = now
+                            on_progress(cur_pct, f"Burning subtitle (Hard-sub {int(cur_pct)}%)...")
+                elif line == "progress=end":
+                    if on_progress:
+                        on_progress(100.0, "Finalizing Hard-sub...")
 
-            line = line.strip()
-            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
-                raw_val = line.split("=", 1)[1].strip()
-                if raw_val.isdigit() and duration > 0:
-                    sec = int(raw_val) / 1_000_000.0
-                    cur_pct = max(0.0, min(99.5, (sec / duration) * 100.0))
-                    now = time.monotonic()
-                    if on_progress and (now - last_emit) >= 0.18:
-                        last_emit = now
-                        on_progress(cur_pct, f"Burning subtitle (Hard-sub {int(cur_pct)}%)...")
-            elif line == "progress=end":
-                if on_progress:
-                    on_progress(100.0, "Finalizing Hard-sub...")
+            proc.wait()
+            err_thread.join(timeout=2.0)
+            rc = proc.returncode
 
-        proc.wait()
-        err_thread.join(timeout=2.0)
-
-        if proc.returncode != 0:
+        if rc != 0:
             if tmp_out.exists():
                 tmp_out.unlink(missing_ok=True)
             err_msg = "".join(stderr_chunks).strip()
@@ -1030,7 +1032,7 @@ def _burn_hard_subtitle_aac_fallback(
         "+faststart",
         str(tmp_out),
     ]
-    proc = subprocess.Popen(
+    with subprocess.Popen(
         cmd,
         cwd=str(work_dir),
         stdout=subprocess.PIPE,
@@ -1039,47 +1041,52 @@ def _burn_hard_subtitle_aac_fallback(
         encoding="utf-8",
         errors="replace",
         creationflags=creationflags,
-    )
-    stderr_chunks: list[str] = []
+    ) as proc:
+        stderr_chunks: list[str] = []
 
-    def _drain() -> None:
-        if proc.stderr:
-            stderr_chunks.append(proc.stderr.read())
+        def _drain() -> None:
+            if proc.stderr:
+                try:
+                    stderr_chunks.append(proc.stderr.read())
+                except Exception:
+                    pass
 
-    et = threading.Thread(target=_drain, daemon=True)
-    et.start()
+        et = threading.Thread(target=_drain, daemon=True)
+        et.start()
 
-    last_emit = 0.0
-    assert proc.stdout is not None
-    while True:
-        if cancel_event and cancel_event.is_set():
-            proc.terminate()
-            try:
-                proc.wait(timeout=2)
-            except Exception:
-                proc.kill()
-            if tmp_out.exists():
-                tmp_out.unlink(missing_ok=True)
-            raise SubtitleCancelled("Cancelled by user")
-        line = proc.stdout.readline()
-        if not line:
-            if proc.poll() is not None:
-                break
-            time.sleep(0.05)
-            continue
-        line = line.strip()
-        if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
-            raw_val = line.split("=", 1)[1].strip()
-            if raw_val.isdigit() and duration > 0:
-                pct = max(0.0, min(99.5, (int(raw_val) / 1_000_000.0 / duration) * 100.0))
-                now = time.monotonic()
-                if on_progress and (now - last_emit) >= 0.18:
-                    last_emit = now
-                    on_progress(pct, f"Burning subtitle (Hard-sub {int(pct)}%)...")
+        last_emit = 0.0
+        assert proc.stdout is not None
+        while True:
+            if cancel_event and cancel_event.is_set():
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    proc.kill()
+                et.join(timeout=1.0)
+                if tmp_out.exists():
+                    tmp_out.unlink(missing_ok=True)
+                raise SubtitleCancelled("Cancelled by user")
+            line = proc.stdout.readline()
+            if not line:
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.05)
+                continue
+            line = line.strip()
+            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                raw_val = line.split("=", 1)[1].strip()
+                if raw_val.isdigit() and duration > 0:
+                    pct = max(0.0, min(99.5, (int(raw_val) / 1_000_000.0 / duration) * 100.0))
+                    now = time.monotonic()
+                    if on_progress and (now - last_emit) >= 0.18:
+                        last_emit = now
+                        on_progress(pct, f"Burning subtitle (Hard-sub {int(pct)}%)...")
 
-    proc.wait()
-    et.join(timeout=2.0)
-    if proc.returncode != 0:
+        proc.wait()
+        et.join(timeout=2.0)
+        rc = proc.returncode
+    if rc != 0:
         if tmp_out.exists():
             tmp_out.unlink(missing_ok=True)
         err_msg = "".join(stderr_chunks).strip()

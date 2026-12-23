@@ -10,6 +10,7 @@ Download the standalone single-file **`MediaDrop.exe`** directly from the [Lates
 * **Automatic Prerequisites:**
   * `Aria2c` and `yt-dlp` are bundled inside `MediaDrop.exe`.
   * If **FFmpeg** is not installed on your PC, MediaDrop shows a one-click **Install FFmpeg (Auto)** banner (verified via official SHA-256 checksum).
+  * For full YouTube format extraction when Node.js is not installed, **Settings → Engines & updates** includes a one-click **Install Deno (JS)** button (verified via official SHA-256 checksum).
   * On older Windows 10 systems missing **Edge WebView2 Runtime**, MediaDrop prompts to download and install it automatically.
 * **Portable Mode:** By default, `MediaDrop.exe` stores its settings and history cleanly in `%LOCALAPPDATA%\MediaDrop`. To keep data next to the `.exe` instead, place an empty `portable.txt` file in the same folder.
 
@@ -33,7 +34,7 @@ Download the standalone single-file **`MediaDrop.exe`** directly from the [Lates
 - **Windows 10 / 11** (64-bit)
 - **Python 3.11+**
 - **FFmpeg** in `PATH` or `bin/ffmpeg.exe` (or install in-app via the 1-click button)
-- *(Optional)* **Node.js** in `PATH` for YouTube JS runtime & **Aria2c** in `bin/aria2c.exe`
+- *(Optional)* **Deno** or **Node.js** in `PATH` or `bin/deno.exe` for YouTube JS runtime (installable in 1 click inside **Settings → Engines & updates**) & **Aria2c** in `bin/aria2c.exe`
 
 ```powershell
 git clone https://github.com/Mohamadreza656/MediaDrop.git
@@ -59,4 +60,4 @@ The standalone executable is generated at `dist/MediaDrop.exe`.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License — see [LICENSE](LICENSE). Third-party open-source attributions (`Vazirmatn`, `aria2`, `FFmpeg`, `Deno`, `yt-dlp`, `pywebview`) are listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

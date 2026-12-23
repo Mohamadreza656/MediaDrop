@@ -7,6 +7,7 @@ import base64
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -20,11 +21,13 @@ import webview
 from downloader import (
     DownloadCancelled,
     DownloadPaused,
+    _CombinedStopEvent,
     build_cookie_options,
     build_ydl_options,
     check_aria2c,
     check_duplicate_status,
     check_ffmpeg,
+    check_js_runtime,
     clear_turbo_stream_cache,
     compress_playlist_indices,
     count_playlist_items_spec,
@@ -37,10 +40,17 @@ from downloader import (
     find_ffmpeg,
     format_bytes,
     get_ytdlp_version,
+    next_noncolliding_path,
     update_ytdlp,
 )
 from history_store import DownloadItem, HistoryStore
-from proxy_helper import ResolvedProxy, detect_local_v2ray_proxy, resolve_proxy
+from proxy_helper import (
+    ResolvedProxy,
+    detect_local_v2ray_proxy,
+    http_download_to_file,
+    http_get_bytes,
+    resolve_proxy,
+)
 from settings import APP_DIR, APP_VERSION, BUNDLE_DIR, CACHE_DIR, GITHUB_REPO, AppSettings, load_settings, save_settings
 from subtitle_helper import (
     SubtitleCancelled,
@@ -193,8 +203,11 @@ class MediaDropController:
 
         self._ffmpeg_ok, self._ffmpeg_ver = check_ffmpeg()
         self._aria2_ok, self._aria2_ver = check_aria2c()
+        self._js_ok, self._js_ver = check_js_runtime()
         self._ytdlp_ver = get_ytdlp_version()
 
+        self._queue_lock = threading.RLock()
+        self._cache_lock = threading.Lock()
         self._active_controls: dict[str, tuple[threading.Event, threading.Event]] = {}
         self._active_threads: dict[str, threading.Thread] = {}
         self._last_save_ts: dict[str, float] = {}
@@ -205,6 +218,7 @@ class MediaDropController:
         self._taskbar = TaskbarProgress()
         self._hwnd: int = 0
         self._ffmpeg_installing = False
+        self._deno_installing = False
 
     def _bind_window(self, window: webview.Window) -> None:
         self._window = window
@@ -239,15 +253,17 @@ class MediaDropController:
     def _thumb_data_uri(self, thumb_path: str) -> str:
         if not thumb_path or not os.path.isfile(thumb_path):
             return ""
-        cached = self._thumb_cache.get(thumb_path)
+        with self._cache_lock:
+            cached = self._thumb_cache.get(thumb_path)
         if cached is not None:
             return cached
         try:
             raw = Path(thumb_path).read_bytes()
             uri = "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
-            if len(self._thumb_cache) > 250:
-                self._thumb_cache.clear()
-            self._thumb_cache[thumb_path] = uri
+            with self._cache_lock:
+                if len(self._thumb_cache) > 250:
+                    self._thumb_cache.clear()
+                self._thumb_cache[thumb_path] = uri
             return uri
         except Exception:
             return ""
@@ -286,6 +302,8 @@ class MediaDropController:
             "ffmpeg_ver": self._ffmpeg_ver,
             "aria2_ok": self._aria2_ok,
             "aria2_ver": self._aria2_ver,
+            "js_ok": self._js_ok,
+            "js_ver": self._js_ver,
             "ytdlp_ver": self._ytdlp_ver,
             "signed_in": is_signed_in(),
             "disk_free": f"{format_bytes(free_b)} free" if free_b > 0 else "",
@@ -447,165 +465,190 @@ class MediaDropController:
         src_path = Path(src_item.output_path)
         target_fmt = src_path.suffix.lstrip(".").lower() or src_item.format or "mp4"
 
-        if keep_original:
-            tag = "Hard-sub" if sub_mode == "hard" else "Soft-sub"
-            candidate = src_path.with_name(f"{src_path.stem} [{tag}]{src_path.suffix}")
-            counter = 2
-            while candidate.exists():
-                candidate = src_path.with_name(f"{src_path.stem} [{tag} {counter}]{src_path.suffix}")
-                counter += 1
-            target_out = candidate
+        with self._queue_lock:
+            if keep_original:
+                tag = "Hard-sub" if sub_mode == "hard" else "Soft-sub"
+                target_out = next_noncolliding_path(src_path.with_name(f"{src_path.stem} [{tag}]{src_path.suffix}"))
 
-            work_item = DownloadItem(
-                url=src_item.url,
-                title=f"{src_item.title} [{tag}]",
-                video_id=src_item.video_id,
-                extractor=src_item.extractor,
-                channel=src_item.channel,
-                duration=src_item.duration,
-                thumbnail_url=src_item.thumbnail_url,
-                thumbnail_path=src_item.thumbnail_path,
-                mode="video",
-                format=target_fmt,
-                quality=src_item.quality,
-                save_dir=str(src_path.parent),
-                is_playlist=False,
-                subtitles=True,
-                subtitle_langs=sub_langs if sub_source == "video" else Path(sub_file).stem[:24],
-                subtitle_mode=sub_mode,
-                subtitle_source=sub_source,
-                subtitle_file=sub_file if sub_source == "local" else "",
-                subtitle_font_size=font_size,
-                status="downloading",
-                progress=0.0,
-                status_detail="Preparing subtitle...",
-            )
-            self._store.add(work_item)
-            work_id = work_item.id
-            self._push_full_state()
-        else:
-            if src_item.id in self._active_controls:
-                return {"ok": False, "error": "This item is currently busy."}
-            target_out = src_path
-            work_item = src_item
-            work_id = src_item.id
-            work_item.status = "downloading"
-            work_item.progress = 0.0
-            work_item.speed_bps = 0.0
-            work_item.eta = None
-            work_item.error_message = ""
-            work_item.status_detail = "Preparing subtitle..."
-            self._store.save()
-            self._push_item_patch(work_id)
-
-        pause_ev = threading.Event()
-        cancel_ev = threading.Event()
-        self._active_controls[work_id] = (pause_ev, cancel_ev)
-
-        def _worker() -> None:
-            import tempfile as _tf
-
-            temp_dl_dir = Path(_tf.mkdtemp(prefix="md_attach_sub_"))
-            try:
-                tracks: list[tuple[str, Path]] = []
-                if sub_source == "local":
-                    tracks = [("und", Path(sub_file))]
-                else:
-                    work_item.status_detail = "Downloading subtitle..."
-                    self._push_item_patch(work_id)
-                    req_langs = [l.strip() for l in sub_langs.split(",") if l.strip()]
-                    live_px = self._current_proxy()
-                    cookie_opts = build_cookie_options(self._settings.cookies_source, self._settings.cookies_file)
-                    tracks = download_subtitles_for_url(
-                        url=src_item.url,
-                        langs=req_langs,
-                        dest_dir=temp_dl_dir,
-                        ffmpeg_exe=ffmpeg_exe,
-                        cookies_opts=cookie_opts,
-                        proxy=live_px,
-                        force_ipv4=self._settings.force_ipv4,
-                    )
-                    if not tracks:
-                        raise RuntimeError("Selected subtitle track could not be downloaded.")
-
-                if sub_mode == "soft":
-                    work_item.status_detail = "Embedding subtitle (Soft-sub)..."
-                    work_item.progress = 50.0
-                    self._push_item_patch(work_id)
-                    embed_soft_subtitles(
-                        ffmpeg_exe=ffmpeg_exe,
-                        video_path=src_path,
-                        sub_tracks=tracks,
-                        output_path=target_out,
-                        fmt=target_fmt,
-                        cancel_event=cancel_ev,
-                    )
-                else:
-                    def _on_prog(pct: float, detail: str) -> None:
-                        work_item.progress = pct
-                        work_item.status_detail = detail
-                        self._push_item_patch(work_id)
-
-                    burn_hard_subtitle(
-                        ffmpeg_exe=ffmpeg_exe,
-                        video_path=src_path,
-                        sub_path=tracks[0][1],
-                        output_path=target_out,
-                        fmt=target_fmt,
-                        font_size=font_size,
-                        duration_hint=float(src_item.duration or 0.0),
-                        cancel_event=cancel_ev,
-                        on_progress=_on_prog,
-                    )
-
-                work_item.status = "completed"
-                work_item.progress = 100.0
+                work_item = DownloadItem(
+                    url=src_item.url,
+                    title=f"{src_item.title} [{tag}]",
+                    video_id=src_item.video_id,
+                    extractor=src_item.extractor,
+                    channel=src_item.channel,
+                    duration=src_item.duration,
+                    thumbnail_url=src_item.thumbnail_url,
+                    thumbnail_path=src_item.thumbnail_path,
+                    mode="video",
+                    format=target_fmt,
+                    quality=src_item.quality,
+                    save_dir=str(src_path.parent),
+                    is_playlist=False,
+                    subtitles=True,
+                    subtitle_langs=sub_langs if sub_source == "video" else Path(sub_file).stem[:24],
+                    subtitle_mode=sub_mode,
+                    subtitle_source=sub_source,
+                    subtitle_file=sub_file if sub_source == "local" else "",
+                    subtitle_font_size=font_size,
+                    resume_target_path=str(target_out),
+                    task_kind="attach_sub",
+                    attach_source_path=str(src_path),
+                    attach_keep_original=True,
+                    status="queued",
+                    progress=0.0,
+                    status_detail="Preparing subtitle...",
+                )
+                self._store.add(work_item)
+                work_id = work_item.id
+            else:
+                if src_item.id in self._active_controls:
+                    return {"ok": False, "error": "This item is currently busy."}
+                target_out = src_path
+                work_item = src_item
+                work_id = src_item.id
+                work_item.task_kind = "attach_sub"
+                work_item.attach_source_path = str(src_path)
+                work_item.attach_keep_original = False
+                work_item.resume_target_path = str(target_out)
+                work_item.subtitle_mode = sub_mode
+                work_item.subtitle_source = sub_source
+                work_item.subtitle_file = sub_file if sub_source == "local" else ""
+                work_item.subtitle_langs = sub_langs if sub_source == "video" else Path(sub_file).stem[:24]
+                work_item.subtitle_font_size = font_size
+                work_item.status = "queued"
+                work_item.progress = 0.0
                 work_item.speed_bps = 0.0
                 work_item.eta = None
-                work_item.subtitles = True
-                work_item.subtitle_mode = sub_mode
-                work_item.subtitle_langs = sub_langs if sub_source == "video" else Path(sub_file).stem[:24]
-                work_item.output_path = str(target_out)
-                work_item.status_detail = "Completed"
-                if target_out.is_file():
-                    try:
-                        work_item.total_bytes = target_out.stat().st_size
-                    except Exception:
-                        pass
+                work_item.error_message = ""
+                work_item.warning_note = ""
+                work_item.status_detail = "Preparing subtitle..."
                 self._store.save()
-            except SubtitleCancelled:
-                if keep_original:
-                    self._store.remove(work_id)
-                    if target_out.is_file():
-                        target_out.unlink(missing_ok=True)
-                else:
-                    work_item.status = "completed"
-                    work_item.progress = 100.0
-                    work_item.status_detail = "Completed"
-                    self._store.save()
-            except Exception as exc:
-                if keep_original:
-                    work_item.status = "failed"
-                    work_item.error_message = str(exc)[:110]
-                    work_item.status_detail = work_item.error_message
-                    self._store.save()
-                else:
-                    work_item.status = "completed"
-                    work_item.progress = 100.0
-                    work_item.error_message = str(exc)[:110]
-                    work_item.status_detail = "Completed"
-                    self._store.save()
-            finally:
-                shutil.rmtree(temp_dl_dir, ignore_errors=True)
-                self._active_controls.pop(work_id, None)
-                self._active_threads.pop(work_id, None)
-                if not self._closing:
-                    self._push_full_state()
 
-        t = threading.Thread(target=_worker, daemon=True)
-        self._active_threads[work_id] = t
-        t.start()
+            self._push_full_state()
+            self._start_worker(work_id)
+
         return {"ok": True, "id": work_id}
+
+    def _run_attach_sub_job(
+        self,
+        work_item: DownloadItem,
+        pause_ev: threading.Event,
+        cancel_ev: threading.Event,
+    ) -> None:
+        """Execute Soft-sub or Hard-sub attachment on an existing local video (supports Pause/Close/Resume cleanly)."""
+        import tempfile as _tf
+
+        work_id = work_item.id
+        keep_original = bool(work_item.attach_keep_original)
+        src_path = Path(work_item.attach_source_path or work_item.output_path)
+        if not src_path.is_file():
+            raise RuntimeError("Source video file not found on disk.")
+        ffmpeg_exe = find_ffmpeg()
+        if not ffmpeg_exe:
+            raise RuntimeError("FFmpeg is required to attach subtitles.")
+
+        target_out = Path(work_item.resume_target_path) if work_item.resume_target_path else src_path
+        target_fmt = target_out.suffix.lstrip(".").lower() or work_item.format or "mp4"
+        sub_mode = (work_item.subtitle_mode or "soft").strip().lower()
+        sub_source = (work_item.subtitle_source or "local").strip().lower()
+        sub_file = (work_item.subtitle_file or "").strip()
+        sub_langs = (work_item.subtitle_langs or "").strip()
+        font_size = (work_item.subtitle_font_size or self._settings.subtitle_font_size or "medium").strip().lower()
+        stop_ev: Any = _CombinedStopEvent(pause_ev, cancel_ev)
+
+        temp_dl_dir = Path(_tf.mkdtemp(prefix="md_attach_sub_"))
+        try:
+            if stop_ev.is_set():
+                raise SubtitleCancelled("Stopped")
+            tracks: list[tuple[str, Path]] = []
+            if sub_source == "local":
+                if not sub_file or not os.path.isfile(sub_file):
+                    raise RuntimeError("Subtitle file not found on disk.")
+                tracks = [("und", Path(sub_file))]
+            else:
+                work_item.status_detail = "Downloading subtitle..."
+                self._push_item_patch(work_id)
+                req_langs = [l.strip() for l in sub_langs.split(",") if l.strip()]
+                live_px = self._current_proxy()
+                cookie_opts = build_cookie_options(self._settings.cookies_source, self._settings.cookies_file)
+                tracks = download_subtitles_for_url(
+                    url=work_item.url,
+                    langs=req_langs,
+                    dest_dir=temp_dl_dir,
+                    ffmpeg_exe=ffmpeg_exe,
+                    cookies_opts=cookie_opts,
+                    proxy=live_px,
+                    force_ipv4=self._settings.force_ipv4,
+                    cancel_event=stop_ev,
+                )
+                if stop_ev.is_set():
+                    raise SubtitleCancelled("Stopped")
+                if not tracks:
+                    raise RuntimeError("Selected subtitle track could not be downloaded.")
+
+            if sub_mode == "soft":
+                work_item.status_detail = "Embedding subtitle (Soft-sub)..."
+                work_item.progress = 50.0
+                self._push_item_patch(work_id)
+                embed_soft_subtitles(
+                    ffmpeg_exe=ffmpeg_exe,
+                    video_path=src_path,
+                    sub_tracks=tracks,
+                    output_path=target_out,
+                    fmt=target_fmt,
+                    cancel_event=stop_ev,
+                )
+            else:
+                def _on_prog(pct: float, detail: str) -> None:
+                    if stop_ev.is_set():
+                        return
+                    work_item.progress = pct
+                    work_item.status_detail = detail
+                    self._push_item_patch(work_id)
+
+                burn_hard_subtitle(
+                    ffmpeg_exe=ffmpeg_exe,
+                    video_path=src_path,
+                    sub_path=tracks[0][1],
+                    output_path=target_out,
+                    fmt=target_fmt,
+                    font_size=font_size,
+                    duration_hint=float(work_item.duration or 0.0),
+                    cancel_event=stop_ev,
+                    on_progress=_on_prog,
+                )
+
+            work_item.status = "completed"
+            work_item.progress = 100.0
+            work_item.speed_bps = 0.0
+            work_item.eta = None
+            work_item.subtitles = True
+            work_item.output_path = str(target_out)
+            work_item.resume_target_path = ""
+            work_item.task_kind = "download"
+            work_item.status_detail = "Completed"
+            if target_out.is_file():
+                try:
+                    work_item.total_bytes = target_out.stat().st_size
+                except Exception:
+                    pass
+            self._store.save()
+        except SubtitleCancelled:
+            if pause_ev.is_set() and not cancel_ev.is_set():
+                raise DownloadPaused("Paused by user")
+            if keep_original:
+                if target_out != src_path and target_out.is_file():
+                    target_out.unlink(missing_ok=True)
+            else:
+                work_item.status = "completed"
+                work_item.progress = 100.0
+                work_item.task_kind = "download"
+                work_item.resume_target_path = ""
+                work_item.status_detail = "Completed"
+                self._store.save()
+            raise DownloadCancelled("Cancelled by user")
+        finally:
+            shutil.rmtree(temp_dl_dir, ignore_errors=True)
 
     def update_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         patch = patch or {}
@@ -628,10 +671,12 @@ class MediaDropController:
             return {"ok": True}
 
         if any(k in patch for k in ("proxy_mode", "custom_proxy", "cookies_source", "cookies_file")):
-            self._preview_cache.clear()
+            with self._cache_lock:
+                self._preview_cache.clear()
             clear_turbo_stream_cache()
         self._ffmpeg_ok, self._ffmpeg_ver = check_ffmpeg()
         self._aria2_ok, self._aria2_ver = check_aria2c()
+        self._js_ok, self._js_ver = check_js_runtime()
         self._ytdlp_ver = get_ytdlp_version()
         self._push_full_state()
         self._kick_queue()
@@ -646,6 +691,8 @@ class MediaDropController:
         entries: list[dict[str, Any]] | None = None,
         save_dir: str = "",
         target_ext: str = "",
+        quality: str = "",
+        audio_track: str = "",
     ) -> dict[str, Any]:
         folder = (save_dir or "").strip() or self._settings.download_dir
         ent_list = list(entries or [])
@@ -658,6 +705,8 @@ class MediaDropController:
             save_dir=folder,
             history_items=self._store.all(),
             target_ext=target_ext,
+            quality=quality,
+            audio_track=audio_track,
         )
         dup["entries"] = ent_list
         return dup
@@ -667,12 +716,15 @@ class MediaDropController:
         url: str,
         save_dir: str = "",
         target_ext: str = "",
+        quality: str = "",
+        audio_track: str = "",
     ) -> dict[str, Any]:
         """Instant (<1ms) cache check before full preview."""
         clean_url = (url or "").strip()
         folder = (save_dir or "").strip() or self._settings.download_dir
 
-        cached = self._preview_cache.get((clean_url, None))
+        with self._cache_lock:
+            cached = self._preview_cache.get((clean_url, None))
         if cached and (time.monotonic() - cached[0]) < 300.0:
             res = dict(cached[1])
             info_d = res["info"]
@@ -685,6 +737,8 @@ class MediaDropController:
                 save_dir=folder,
                 history_items=self._store.all(),
                 target_ext=target_ext,
+                quality=quality,
+                audio_track=audio_track,
             )
             res["from_cache"] = True
             return res
@@ -696,13 +750,16 @@ class MediaDropController:
         want_playlist: bool | None = None,
         save_dir: str = "",
         target_ext: str = "",
+        quality: str = "",
+        audio_track: str = "",
     ) -> dict[str, Any]:
         clean_url = (url or "").strip()
         px = self._current_proxy()
         folder = (save_dir or "").strip() or self._settings.download_dir
 
         cache_key = (clean_url, want_playlist)
-        cached = self._preview_cache.get(cache_key)
+        with self._cache_lock:
+            cached = self._preview_cache.get(cache_key)
         if cached and (time.monotonic() - cached[0]) < 300.0:
             res = dict(cached[1])
             info_d = res["info"]
@@ -715,6 +772,8 @@ class MediaDropController:
                 save_dir=folder,
                 history_items=self._store.all(),
                 target_ext=target_ext,
+                quality=quality,
+                audio_track=audio_track,
             )
             return res
 
@@ -749,6 +808,8 @@ class MediaDropController:
                 save_dir=folder,
                 history_items=self._store.all(),
                 target_ext=target_ext,
+                quality=quality,
+                audio_track=audio_track,
             )
             if pre_thumb_thread is not None:
                 pre_thumb_thread.join(timeout=2.5)
@@ -763,21 +824,25 @@ class MediaDropController:
                 "thumb_data": self._thumb_data_uri(thumb_path),
                 "engine": self._engine_payload(),
             }
-            if len(self._preview_cache) > 25:
-                self._preview_cache.clear()
-            self._preview_cache[cache_key] = (time.monotonic(), payload)
+            with self._cache_lock:
+                if len(self._preview_cache) > 25:
+                    self._preview_cache.clear()
+                self._preview_cache[cache_key] = (time.monotonic(), payload)
             return payload
         except Exception as exc:
             msg = str(exc).splitlines()[0] if str(exc) else "Could not read link"
             low = msg.lower()
-            needs_signin = any(
+            low_url = clean_url.lower()
+            is_yt = ("youtube.com" in low_url) or ("youtu.be" in low_url)
+            needs_signin = is_yt and any(
                 tok in low
                 for tok in (
                     "not a bot",
                     "sign in",
                     "sign-in",
+                    "confirm your age",
                     "confirm you",
-                    "login",
+                    "login required",
                     "cookies",
                     "age-restricted",
                     "failed to extract any player response",
@@ -795,14 +860,16 @@ class MediaDropController:
         if ok:
             self._settings.cookies_source = "youtube_signin"
             save_settings(self._settings)
-            self._preview_cache.clear()
+            with self._cache_lock:
+                self._preview_cache.clear()
             clear_turbo_stream_cache()
         self._push_full_state()
         return {"ok": ok, "message": msg}
 
     def youtube_signout(self) -> dict[str, Any]:
         sign_out()
-        self._preview_cache.clear()
+        with self._cache_lock:
+            self._preview_cache.clear()
         clear_turbo_stream_cache()
         if self._settings.cookies_source == "youtube_signin":
             self._settings.cookies_source = "none"
@@ -812,13 +879,13 @@ class MediaDropController:
 
     def run_ytdlp_update(self) -> dict[str, Any]:
         px = self._current_proxy()
-        ok, msg = update_ytdlp(proxy_url=px.aria2_proxy if px.active else "")
+        ok, msg = update_ytdlp(proxy_url=(px.aria2_proxy or px.ytdlp_proxy) if px.active else "")
         self._ytdlp_ver = get_ytdlp_version()
         self._push_full_state()
         return {"ok": ok, "message": msg}
 
     def install_ffmpeg(self) -> dict[str, Any]:
-        """Download and install official FFmpeg Essentials (ffmpeg.exe + ffprobe.exe) into APP_DIR/bin with live progress."""
+        """Download and install official FFmpeg Essentials (ffmpeg.exe + ffprobe.exe) into APP_DIR/bin (HTTP/SOCKS5/auth proxy-aware + SHA256)."""
         if self._ffmpeg_installing:
             return {"ok": False, "error": "Installation already in progress."}
         self._ffmpeg_installing = True
@@ -830,9 +897,7 @@ class MediaDropController:
             )
 
         def _worker() -> None:
-            import hashlib
             import tempfile
-            import urllib.request
             import zipfile
 
             zip_url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
@@ -841,55 +906,37 @@ class MediaDropController:
             try:
                 _push_status("downloading", 0.0, "Connecting to ffmpeg builds...")
                 px = self._current_proxy()
-                handlers: list[Any] = []
-                if px.active and px.aria2_proxy:
-                    handlers.append(urllib.request.ProxyHandler({"http": px.aria2_proxy, "https": px.aria2_proxy}))
-                else:
-                    handlers.append(urllib.request.ProxyHandler({}))
-                opener = urllib.request.build_opener(*handlers)
+                hdrs = {"User-Agent": f"MediaDrop/{APP_VERSION}"}
 
-                # Fetch official SHA256 checksum before downloading so we verify integrity prior to extraction
+                # Fetch official SHA256 checksum first (routes cleanly through HTTP, SOCKS5, or auth proxy)
                 expected_sha = ""
-                try:
-                    sha_req = urllib.request.Request(sha_url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
-                    with opener.open(sha_req, timeout=15) as sha_resp:
-                        raw_sha = sha_resp.read().decode("utf-8", errors="ignore").strip().split()
-                        if raw_sha and len(raw_sha[0]) == 64:
-                            expected_sha = raw_sha[0].lower()
-                except Exception:
-                    expected_sha = ""
-
-                req = urllib.request.Request(zip_url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
-                hasher = hashlib.sha256()
-
-                with opener.open(req, timeout=30) as resp:
-                    total = int(resp.headers.get("Content-Length") or 0)
-                    done = 0
-                    last_emit = 0.0
-                    with tmp_zip.open("wb") as out_f:
-                        while True:
-                            if self._closing:
-                                return
-                            chunk = resp.read(131072)
-                            if not chunk:
-                                break
-                            out_f.write(chunk)
-                            hasher.update(chunk)
-                            done += len(chunk)
-                            now = time.monotonic()
-                            if now - last_emit >= 0.15 or (total > 0 and done >= total):
-                                last_emit = now
-                                pct = (done / total * 100.0) if total > 0 else 0.0
-                                detail = (
-                                    f"{format_bytes(done)} / {format_bytes(total)}"
-                                    if total > 0
-                                    else format_bytes(done)
-                                )
-                                _push_status("downloading", pct, detail)
-
+                st_code, sha_bytes = http_get_bytes(sha_url, proxy=px, headers=hdrs, timeout=18.0)
+                if st_code < 400 and sha_bytes:
+                    raw_sha = sha_bytes.decode("utf-8", errors="ignore").strip().split()
+                    if raw_sha and len(raw_sha[0]) == 64:
+                        expected_sha = raw_sha[0].lower()
                 if not expected_sha:
                     raise RuntimeError("Could not fetch official SHA256 checksum to verify FFmpeg download.")
-                actual_sha = hasher.hexdigest().lower()
+
+                last_emit = [0.0]
+
+                def _on_chunk(done: int, total: int) -> None:
+                    now = time.monotonic()
+                    if now - last_emit[0] >= 0.15 or (total > 0 and done >= total):
+                        last_emit[0] = now
+                        pct = (done / total * 100.0) if total > 0 else 0.0
+                        detail = f"{format_bytes(done)} / {format_bytes(total)}" if total > 0 else format_bytes(done)
+                        _push_status("downloading", pct, detail)
+
+                actual_sha = http_download_to_file(
+                    zip_url,
+                    tmp_zip,
+                    proxy=px,
+                    headers=hdrs,
+                    timeout=45.0,
+                    on_progress=_on_chunk,
+                    should_abort=lambda: self._closing,
+                )
                 if actual_sha != expected_sha:
                     raise RuntimeError("SHA256 verification failed — downloaded FFmpeg archive may be corrupted.")
 
@@ -919,6 +966,8 @@ class MediaDropController:
 
                 _push_status("done", 100.0, self._ffmpeg_ver)
                 self._push_full_state()
+            except InterruptedError:
+                pass
             except Exception as exc:
                 err_msg = str(exc).splitlines()[0] if str(exc) else "Download failed"
                 _push_status("error", 0.0, err_msg[:110])
@@ -933,6 +982,104 @@ class MediaDropController:
         threading.Thread(target=_worker, name="FFmpegInstaller", daemon=True).start()
         return {"ok": True}
 
+    def install_deno(self) -> dict[str, Any]:
+        """Download and install official Deno JS runtime (deno.exe) into APP_DIR/bin with SHA256 verification."""
+        if self._deno_installing:
+            return {"ok": False, "error": "Deno installation already in progress."}
+        self._deno_installing = True
+
+        def _push_status(st: str, pct: float = 0.0, detail: str = "") -> None:
+            payload = {"state": st, "percent": round(pct, 1), "detail": detail}
+            self._eval_js_safe(
+                f"window.__onDenoInstall && window.__onDenoInstall({json.dumps(payload, ensure_ascii=True)});"
+            )
+
+        def _worker() -> None:
+            import tempfile
+            import zipfile
+
+            zip_url = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+            sha_url = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum"
+            tmp_zip = Path(tempfile.gettempdir()) / f"mediadrop_deno_{os.getpid()}.zip"
+            try:
+                _push_status("downloading", 0.0, "Connecting to GitHub releases...")
+                px = self._current_proxy()
+                hdrs = {"User-Agent": f"MediaDrop/{APP_VERSION}"}
+
+                expected_sha = ""
+                st_code, sha_bytes = http_get_bytes(sha_url, proxy=px, headers=hdrs, timeout=18.0)
+                if st_code < 400 and sha_bytes:
+                    tokens = sha_bytes.decode("utf-8", errors="ignore").strip().split()
+                    for tok in tokens:
+                        clean_tok = tok.strip().lower()
+                        if len(clean_tok) == 64 and all(c in "0123456789abcdef" for c in clean_tok):
+                            expected_sha = clean_tok
+                            break
+                if not expected_sha:
+                    raise RuntimeError("Could not fetch official SHA256 checksum to verify Deno download.")
+
+                last_emit = [0.0]
+
+                def _on_chunk(done: int, total: int) -> None:
+                    now = time.monotonic()
+                    if now - last_emit[0] >= 0.15 or (total > 0 and done >= total):
+                        last_emit[0] = now
+                        pct = (done / total * 100.0) if total > 0 else 0.0
+                        detail = f"{format_bytes(done)} / {format_bytes(total)}" if total > 0 else format_bytes(done)
+                        _push_status("downloading", pct, detail)
+
+                actual_sha = http_download_to_file(
+                    zip_url,
+                    tmp_zip,
+                    proxy=px,
+                    headers=hdrs,
+                    timeout=45.0,
+                    on_progress=_on_chunk,
+                    should_abort=lambda: self._closing,
+                )
+                if actual_sha != expected_sha:
+                    raise RuntimeError("SHA256 verification failed — downloaded Deno archive may be corrupted.")
+
+                _push_status("extracting", 100.0, "Verified SHA256 • Extracting deno.exe...")
+                bin_dir = APP_DIR / "bin"
+                bin_dir.mkdir(parents=True, exist_ok=True)
+                extracted = False
+                with zipfile.ZipFile(tmp_zip, "r") as zf:
+                    for member in zf.infolist():
+                        if Path(member.filename).name.lower() == "deno.exe":
+                            target = bin_dir / "deno.exe"
+                            tmp_bin = bin_dir / "deno.exe.tmp"
+                            with zf.open(member, "r") as src, tmp_bin.open("wb") as dst:
+                                shutil.copyfileobj(src, dst, length=262144)
+                            os.replace(tmp_bin, target)
+                            extracted = True
+                            break
+
+                if not extracted:
+                    raise RuntimeError("deno.exe was not found inside the downloaded archive.")
+
+                self._js_ok, self._js_ver = check_js_runtime()
+                if not self._js_ok:
+                    raise RuntimeError("Deno extracted but runtime verification failed.")
+
+                _push_status("done", 100.0, self._js_ver)
+                self._push_full_state()
+            except InterruptedError:
+                pass
+            except Exception as exc:
+                err_msg = str(exc).splitlines()[0] if str(exc) else "Deno install failed"
+                _push_status("error", 0.0, err_msg[:110])
+            finally:
+                self._deno_installing = False
+                try:
+                    if tmp_zip.exists():
+                        tmp_zip.unlink()
+                except Exception:
+                    pass
+
+        threading.Thread(target=_worker, name="DenoInstaller", daemon=True).start()
+        return {"ok": True}
+
     def open_external_url(self, url: str) -> None:
         clean = (url or "").strip()
         if clean.startswith(("http://", "https://")):
@@ -944,18 +1091,9 @@ class MediaDropController:
                 pass
 
     def check_app_updates(self) -> dict[str, Any]:
-        """Check GitHub Releases for a newer MediaDrop version (proxy-aware)."""
-        import urllib.error
-        import urllib.request
-
+        """Check GitHub Releases for a newer MediaDrop version (HTTP/SOCKS5/auth proxy-aware)."""
         api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
         px = self._current_proxy()
-        handlers: list[Any] = []
-        if px.active and px.aria2_proxy:
-            handlers.append(urllib.request.ProxyHandler({"http": px.aria2_proxy, "https": px.aria2_proxy}))
-        elif px.mode == "direct":
-            handlers.append(urllib.request.ProxyHandler({}))
-        opener = urllib.request.build_opener(*handlers)
 
         def _ver_tuple(v: str) -> tuple[int, ...]:
             clean = (v or "").strip().lstrip("vV").split("-", 1)[0]
@@ -968,12 +1106,23 @@ class MediaDropController:
             return tuple(nums) or (0,)
 
         try:
-            req = urllib.request.Request(
+            st_code, raw_body = http_get_bytes(
                 api_url,
+                proxy=px,
                 headers={"User-Agent": f"MediaDrop/{APP_VERSION}", "Accept": "application/vnd.github+json"},
+                timeout=12.0,
             )
-            with opener.open(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            if st_code == 404:
+                return {
+                    "ok": True,
+                    "has_update": False,
+                    "no_release": True,
+                    "current": f"v{APP_VERSION}",
+                    "url": f"https://github.com/{GITHUB_REPO}/releases",
+                }
+            if st_code >= 400:
+                return {"ok": False, "error": f"GitHub HTTP {st_code}"}
+            data = json.loads(raw_body.decode("utf-8", errors="replace"))
             tag = str(data.get("tag_name") or "").strip()
             html_url = str(data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
             if tag and _ver_tuple(tag) > _ver_tuple(APP_VERSION):
@@ -991,16 +1140,6 @@ class MediaDropController:
                 "current": f"v{APP_VERSION}",
                 "url": html_url,
             }
-        except urllib.error.HTTPError as he:
-            if he.code == 404:
-                return {
-                    "ok": True,
-                    "has_update": False,
-                    "no_release": True,
-                    "current": f"v{APP_VERSION}",
-                    "url": f"https://github.com/{GITHUB_REPO}/releases",
-                }
-            return {"ok": False, "error": f"GitHub HTTP {he.code}"}
         except Exception as exc:
             return {"ok": False, "error": str(exc)[:110]}
 
@@ -1123,81 +1262,116 @@ class MediaDropController:
         return {"ok": True, "id": item.id}
 
     def pause_item(self, item_id: str) -> None:
-        item = self._store.get(item_id)
-        if not item:
-            return
-        ctrl = self._active_controls.get(item_id)
-        if ctrl:
-            pause_ev, _cancel_ev = ctrl
-            pause_ev.set()
-            item.status = "paused"
-            item.speed_bps = 0.0
-            item.eta = None
-            item.status_detail = "Paused — ready to resume"
-            self._store.save()
-            self._push_item_patch(item_id)
-        elif item.status == "queued":
-            item.status = "paused"
-            item.status_detail = "Paused — ready to resume"
-            self._store.save()
-            self._push_item_patch(item_id)
+        with self._queue_lock:
+            item = self._store.get(item_id)
+            if not item:
+                return
+            ctrl = self._active_controls.get(item_id)
+            if ctrl:
+                pause_ev, _cancel_ev = ctrl
+                pause_ev.set()
+                item.status = "paused"
+                item.speed_bps = 0.0
+                item.eta = None
+                item.status_detail = "Paused — ready to resume"
+                self._store.save()
+            elif item.status == "queued":
+                item.status = "paused"
+                item.status_detail = "Paused — ready to resume"
+                self._store.save()
+            else:
+                return
+        self._push_item_patch(item_id)
 
     def resume_item(self, item_id: str) -> None:
-        item = self._store.get(item_id)
-        if not item:
-            return
-        # If the previous pause worker is still finishing its ~50ms aria2 shutdown, wait briefly before restarting
-        old_thread = self._active_threads.get(item_id)
+        with self._queue_lock:
+            item = self._store.get(item_id)
+            if not item:
+                return
+            old_thread = self._active_threads.get(item_id)
+        # Wait briefly outside _queue_lock if previous paused worker is still flushing
         if old_thread is not None and old_thread.is_alive():
             old_thread.join(timeout=1.5)
-        if item.status in ("paused", "failed"):
+        with self._queue_lock:
+            item = self._store.get(item_id)
+            if not item or item.status not in ("paused", "failed"):
+                return
             item.status = "queued"
             item.error_message = ""
             item.status_detail = "Resuming..."
             self._store.save()
-            self._push_item_patch(item_id)
-            self._kick_queue()
+        self._push_item_patch(item_id)
+        self._kick_queue()
 
     def resume_all(self) -> None:
-        changed = False
-        for item in self._store.all():
-            if item.status == "paused":
-                item.status = "queued"
-                item.status_detail = "Resuming..."
-                changed = True
+        with self._queue_lock:
+            changed = False
+            for item in self._store.all():
+                if item.status == "paused":
+                    item.status = "queued"
+                    item.error_message = ""
+                    item.status_detail = "Resuming..."
+                    changed = True
+            if changed:
+                self._store.save()
         if changed:
-            self._store.save()
             self._push_full_state()
             self._kick_queue()
 
-    def remove_item(self, item_id: str, delete_disk_file: bool = False) -> None:
-        ctrl = self._active_controls.get(item_id)
-        if ctrl:
-            _pause_ev, cancel_ev = ctrl
-            cancel_ev.set()
-        item = self._store.get(item_id)
-        if item:
-            # Clean any Aria2 temp part files if user explicitly removes item from queue
-            if item.video_id and item.save_dir:
+    def remove_item(self, item_id: str, delete_disk_file: bool = False) -> dict[str, Any]:
+        with self._queue_lock:
+            item = self._store.get(item_id)
+            if not item:
+                return {"ok": True}
+            # Verify Recycle Bin move FIRST before removing the item — NEVER fall back to permanent os.remove()!
+            if delete_disk_file and item.output_path and os.path.isfile(item.output_path):
+                if not send_to_recycle_bin(item.output_path):
+                    return {
+                        "ok": False,
+                        "error": "Could not move file to Recycle Bin (file may be open in another app). File was kept safe.",
+                    }
+            ctrl = self._active_controls.get(item_id)
+            if ctrl:
+                _pause_ev, cancel_ev = ctrl
+                cancel_ev.set()
+
+            # Clean ONLY this item's Aria2 temp part files (never touch other qualities of the same video!)
+            if item.save_dir:
                 parts_dir = Path(item.save_dir) / ".mediadrop_parts"
                 if parts_dir.is_dir():
-                    for cand in parts_dir.glob(f"*{item.video_id[:16]}*"):
+                    for cand in parts_dir.glob(f"*{item.id}*"):
                         try:
-                            cand.unlink()
+                            if cand.is_dir():
+                                shutil.rmtree(cand, ignore_errors=True)
+                            else:
+                                cand.unlink(missing_ok=True)
                         except Exception:
                             pass
-            if delete_disk_file and item.output_path:
-                try:
-                    if os.path.isfile(item.output_path):
-                        if not send_to_recycle_bin(item.output_path):
-                            os.remove(item.output_path)
-                    part_file = item.output_path + ".part"
-                    if os.path.isfile(part_file):
-                        os.remove(part_file)
-                except Exception:
-                    pass
-        self._store.remove(item_id)
+            if delete_disk_file:
+                for p_base in (item.output_path, item.resume_target_path):
+                    if p_base:
+                        part_file = p_base + ".part"
+                        if os.path.isfile(part_file):
+                            try:
+                                send_to_recycle_bin(part_file)
+                            except Exception:
+                                pass
+
+            # If cancelling an in-place attach_sub on an already completed video, keep the original item intact!
+            if item.task_kind == "attach_sub" and not item.attach_keep_original and not delete_disk_file and item.output_path and os.path.isfile(item.output_path):
+                item.task_kind = "download"
+                item.resume_target_path = ""
+                item.status = "completed"
+                item.progress = 100.0
+                item.speed_bps = 0.0
+                item.eta = None
+                item.status_detail = "Completed"
+                self._store.save()
+            else:
+                self._store.remove(item_id)
         self._push_full_state()
+        self._kick_queue()
+        return {"ok": True}
 
     def clear_completed(self) -> None:
         completed_ids = [it.id for it in self._store.all() if it.status == "completed"]
@@ -1221,31 +1395,37 @@ class MediaDropController:
     def _kick_queue(self) -> None:
         if self._closing:
             return
-        if len(self._active_controls) >= self._settings.max_concurrent:
-            return
-        queued = [it for it in reversed(self._store.all()) if it.status == "queued"]
-        for item in queued:
+        with self._queue_lock:
             if len(self._active_controls) >= self._settings.max_concurrent:
-                break
-            self._start_worker(item.id)
+                return
+            queued = [it for it in reversed(self._store.all()) if it.status == "queued" and it.id not in self._active_controls]
+            for item in queued:
+                if len(self._active_controls) >= self._settings.max_concurrent:
+                    break
+                self._start_worker(item.id)
 
     def _start_worker(self, item_id: str) -> None:
-        if item_id in self._active_controls:
-            return
-        item = self._store.get(item_id)
-        if not item:
-            return
+        with self._queue_lock:
+            if self._closing or item_id in self._active_controls:
+                return
+            item = self._store.get(item_id)
+            if not item or item.status != "queued":
+                return
 
-        pause_event = threading.Event()
-        cancel_event = threading.Event()
-        self._active_controls[item_id] = (pause_event, cancel_event)
+            pause_event = threading.Event()
+            cancel_event = threading.Event()
+            self._active_controls[item_id] = (pause_event, cancel_event)
 
-        px = self._current_proxy()
-        item.status = "downloading"
-        item.error_message = ""
-        item.warning_note = ""
-        item.status_detail = f"Connecting ({px.label})..." if px.active else "Connecting..."
-        self._store.save()
+            px = self._current_proxy()
+            item.status = "downloading"
+            item.error_message = ""
+            item.warning_note = ""
+            if item.task_kind == "attach_sub":
+                item.status_detail = "Preparing subtitle..."
+            else:
+                item.status_detail = f"Connecting ({px.label})..." if px.active else "Connecting..."
+            self._store.save()
+
         self._push_item_patch(item_id, include_engine=True)
 
         if item.thumbnail_url and not item.thumbnail_path:
@@ -1253,10 +1433,14 @@ class MediaDropController:
 
         def worker() -> None:
             try:
+                if item.task_kind == "attach_sub":
+                    self._run_attach_sub_job(item, pause_event, cancel_event)
+                    return
+
                 live_px = self._current_proxy()
                 selected_total = count_playlist_items_spec(item.playlist_items) if item.is_playlist else 0
 
-                is_resuming = (item.downloaded_bytes > 0) or (item.progress > 0.1)
+                is_resuming = bool(item.resume_target_path) or (item.downloaded_bytes > 0) or (item.progress > 0.1)
                 ydl_opts = build_ydl_options(
                     save_dir=item.save_dir,
                     mode=item.mode,
@@ -1268,6 +1452,8 @@ class MediaDropController:
                     skip_existing=item.skip_existing,
                     force_overwrite=item.force_overwrite,
                     is_resuming=is_resuming,
+                    item_id=item.id,
+                    resume_target_path=item.resume_target_path,
                     subtitles=item.subtitles,
                     subtitle_langs=item.subtitle_langs or self._settings.subtitle_langs,
                     subtitle_mode=item.subtitle_mode or ("separate" if item.subtitles else "none"),
@@ -1291,6 +1477,12 @@ class MediaDropController:
                     if pause_event.is_set() or cancel_event.is_set():
                         return
                     ev = data.get("event")
+                    if ev == "target_path":
+                        tp = str(data.get("target_path") or "")
+                        if tp and item.resume_target_path != tp:
+                            item.resume_target_path = tp
+                            self._store.save()
+                        return
                     if ev == "meta":
                         if data.get("title") and (item.title == item.url or item.title == "Fetching info..."):
                             item.title = str(data["title"])
@@ -1383,6 +1575,7 @@ class MediaDropController:
                 item.speed_bps = 0.0
                 item.eta = None
                 item.force_overwrite = False
+                item.resume_target_path = ""
                 item.status_detail = item.warning_note or "Completed"
                 if final_path:
                     item.output_path = final_path
@@ -1394,36 +1587,51 @@ class MediaDropController:
                 self._store.save()
 
             except DownloadPaused:
-                # Only mark paused if user hasn't already clicked Resume again
-                if self._active_controls.get(item_id) == (pause_event, cancel_event):
-                    item.status = "paused"
-                    item.speed_bps = 0.0
-                    item.eta = None
-                    item.status_detail = "Paused — ready to resume"
-                    self._store.save()
+                with self._queue_lock:
+                    # Never overwrite if user already clicked Resume while this old worker was winding down!
+                    if self._active_controls.get(item_id) == (pause_event, cancel_event) and item.status != "queued":
+                        item.status = "paused"
+                        item.speed_bps = 0.0
+                        item.eta = None
+                        item.status_detail = "Paused — ready to resume"
+                        self._store.save()
 
             except DownloadCancelled:
                 pass
 
             except Exception as exc:
-                friendly = self._friendly_error(str(exc).strip())
-                item.status = "failed"
-                item.speed_bps = 0.0
-                item.eta = None
-                item.error_message = friendly
-                item.status_detail = friendly
-                self._store.save()
+                if item.task_kind == "attach_sub" and not item.attach_keep_original and item.output_path and os.path.isfile(item.output_path):
+                    err_short = str(exc).splitlines()[0][:75] if str(exc) else "Subtitle attach failed"
+                    item.task_kind = "download"
+                    item.resume_target_path = ""
+                    item.status = "completed"
+                    item.progress = 100.0
+                    item.speed_bps = 0.0
+                    item.eta = None
+                    item.warning_note = f"Attach subtitle failed: {err_short}"
+                    item.status_detail = item.warning_note
+                    self._store.save()
+                else:
+                    friendly = self._friendly_error(str(exc).strip(), url=item.url, extractor=item.extractor)
+                    item.status = "failed"
+                    item.speed_bps = 0.0
+                    item.eta = None
+                    item.error_message = friendly
+                    item.status_detail = friendly
+                    self._store.save()
 
             finally:
-                if self._active_controls.get(item_id) == (pause_event, cancel_event):
-                    self._active_controls.pop(item_id, None)
-                    self._active_threads.pop(item_id, None)
+                with self._queue_lock:
+                    if self._active_controls.get(item_id) == (pause_event, cancel_event):
+                        self._active_controls.pop(item_id, None)
+                        self._active_threads.pop(item_id, None)
                 if not self._closing:
                     self._push_item_patch(item_id, include_engine=True)
                     self._kick_queue()
 
         t = threading.Thread(target=worker, daemon=True)
-        self._active_threads[item_id] = t
+        with self._queue_lock:
+            self._active_threads[item_id] = t
         t.start()
 
     def _cache_thumb_in_background(self, item: DownloadItem, url: str, proxy: ResolvedProxy) -> None:
@@ -1436,32 +1644,80 @@ class MediaDropController:
 
         threading.Thread(target=grab, daemon=True).start()
 
-    def _friendly_error(self, raw: str) -> str:
-        low = raw.lower()
-        if any(
+    def _friendly_error(self, raw: str, url: str = "", extractor: str = "") -> str:
+        low = (raw or "").lower()
+        low_url = (url or "").lower()
+        low_ext = (extractor or "").lower()
+        is_yt = ("youtube" in low_ext) or ("youtube.com" in low_url) or ("youtu.be" in low_url) or ("youtube" in low)
+
+        # 1. Server 5xx / Service Unavailable BEFORE "video unavailable"
+        if (
+            re.search(r"\bhttp(?:\s+error)?\s+50[0234]\b", low)
+            or "service unavailable" in low
+            or "bad gateway" in low
+            or "gateway timeout" in low
+            or "internal server error" in low
+        ):
+            return "Server temporarily unavailable (HTTP 5xx) — try again shortly"
+
+        # 2. Disk space / storage errors
+        if any(tok in low for tok in ("no space left", "enospc", "disk full", "not enough space")):
+            return "Not enough disk space on target drive"
+
+        # 3. 404 / Page Not Found
+        if ("404" in low or "page not found" in low) and "format" not in low:
+            return "Media not found (404) — check the link"
+
+        # 4. Sign-in / Age / Bot verification (site-aware: YouTube vs Instagram/TikTok/X/etc.)
+        has_auth_err = bool(re.search(r"\blogin\b", low)) or any(
             tok in low
             for tok in (
                 "sign in",
                 "sign-in",
-                "login",
+                "log in",
                 "age-restricted",
                 "confirm your age",
                 "not a bot",
                 "failed to extract any player response",
+                "cookies",
             )
-        ):
-            return "Needs YouTube sign-in — click ⚙ → Sign in to YouTube"
+        )
+        if has_auth_err:
+            if is_yt:
+                return "Needs YouTube sign-in — click ⚙ → Sign in to YouTube"
+            return "Login required for this site — select browser cookies in ⚙ Settings"
+
         if "requested format is not available" in low:
             return "Selected quality or audio track is unavailable — try Auto"
-        if "private video" in low:
+        if "private video" in low or "this video is private" in low:
             return "Private video (no access)"
-        if "drm" in low:
+        if re.search(r"\bdrm\b", low):
             return "DRM-protected stream (not supported)"
         if "429" in low or "too many requests" in low:
-            return "YouTube temporarily rate-limited subtitles (429) — retry in a moment"
-        if "unavailable" in low:
+            return "Temporarily rate-limited (HTTP 429) — retry in a moment"
+        if any(
+            tok in low
+            for tok in (
+                "video unavailable",
+                "video is unavailable",
+                "this video is not available",
+                "has been removed",
+            )
+        ):
             return "Video unavailable"
-        if any(tok in low for tok in ("timed out", "connection", "urlopen", "getaddrinfo", "proxy")):
+        if any(
+            tok in low
+            for tok in (
+                "timed out",
+                "connection",
+                "urlopen",
+                "getaddrinfo",
+                "proxy",
+                "ssl",
+                "reset by peer",
+                "network is unreachable",
+            )
+        ):
             return "Network/Proxy dropped — check VPN or click ↻ to resume"
         first_line = raw.splitlines()[0] if raw else "Download failed"
         return first_line.replace("ERROR:", "").strip()[:95]
@@ -1469,9 +1725,12 @@ class MediaDropController:
     def _on_closing(self) -> None:
         self._closing = True
         self._taskbar.close()
-        for pause_ev, _cancel_ev in list(self._active_controls.values()):
+        with self._queue_lock:
+            controls = list(self._active_controls.values())
+            threads = list(self._active_threads.values())
+        for pause_ev, _cancel_ev in controls:
             pause_ev.set()
-        for t in list(self._active_threads.values()):
+        for t in threads:
             t.join(timeout=2.8)
         self._store.mark_active_as_paused()
         save_settings(self._settings)
@@ -1601,6 +1860,40 @@ def is_webview2_installed() -> bool:
     return False
 
 
+_SINGLE_INSTANCE_MUTEX: Any = None
+
+
+def acquire_single_instance_mutex() -> bool:
+    """Ensure only one MediaDrop desktop instance runs at a time; focus existing window if already open."""
+    global _SINGLE_INSTANCE_MUTEX
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, 0, "Local\\MediaDrop_SingleInstance_Mutex_v1")
+        if not handle:
+            return True
+        err = kernel32.GetLastError()
+        _SINGLE_INSTANCE_MUTEX = handle
+        if err == 183:  # ERROR_ALREADY_EXISTS
+            try:
+                user32 = ctypes.windll.user32
+                hwnd = user32.FindWindowW(None, "MediaDrop")
+                if hwnd:
+                    SW_RESTORE = 9
+                    if user32.IsIconic(hwnd):
+                        user32.ShowWindow(hwnd, SW_RESTORE)
+                    else:
+                        user32.ShowWindow(hwnd, 5)  # SW_SHOW
+                    user32.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+            return False
+        return True
+    except Exception:
+        return True
+
+
 def ensure_webview2_runtime() -> bool:
     """Prompt user with a native Windows dialog to auto-install Edge WebView2 Runtime if missing on older Win10."""
     if is_webview2_installed():
@@ -1618,15 +1911,17 @@ def ensure_webview2_runtime() -> bool:
     if choice != IDYES:
         return False
     import tempfile
-    import urllib.request
     import webbrowser
 
     url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
     setup_path = Path(tempfile.gettempdir()) / "MicrosoftEdgeWebview2Setup.exe"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            setup_path.write_bytes(resp.read())
+        cfg = load_settings()
+        px = resolve_proxy(cfg.proxy_mode, cfg.custom_proxy)
+        st_code, raw_exe = http_get_bytes(url, proxy=px, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"}, timeout=25.0)
+        if st_code >= 400 or not raw_exe:
+            raise RuntimeError(f"HTTP {st_code}")
+        setup_path.write_bytes(raw_exe)
         subprocess.run([str(setup_path)], check=False)
         try:
             setup_path.unlink(missing_ok=True)
@@ -1647,12 +1942,16 @@ def main() -> None:
 
         raise SystemExit(yt_auth_main(sys.argv[2:]))
 
+    parser = argparse.ArgumentParser(description="MediaDrop Desktop Downloader")
+    parser.add_argument("--allow-multi-instance", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+
+    if not args.allow_multi_instance and not acquire_single_instance_mutex():
+        return
+
     set_windows_app_id()
     if not ensure_webview2_runtime():
         return
-    parser = argparse.ArgumentParser(description="MediaDrop Desktop Downloader")
-    parser.add_argument("--smoke-screenshot", default="", help=argparse.SUPPRESS)
-    args = parser.parse_args()
 
     controller = MediaDropController()
     bg_color = "#111113" if controller._settings.theme == "dark" else "#FFFFFF"
@@ -1676,17 +1975,6 @@ def main() -> None:
             hwnd = apply_win32_window_icon(window, ICON_PATH)
             if hwnd:
                 controller._attach_taskbar(hwnd)
-        if not args.smoke_screenshot:
-            return
-        time.sleep(1.6)
-        try:
-            from PIL import ImageGrab
-
-            shot = ImageGrab.grab()
-            shot.save(args.smoke_screenshot)
-        except Exception:
-            pass
-        window.destroy()
 
     MAIN_WEBVIEW_STORAGE.mkdir(parents=True, exist_ok=True)
     webview.start(

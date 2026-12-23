@@ -18,7 +18,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any, Callable
 
-from proxy_helper import ResolvedProxy, resolve_proxy
+from proxy_helper import ResolvedProxy, http_get_bytes, resolve_proxy
 from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, THUMBS_DIR, YOUTUBE_COOKIES_PATH
 from subtitle_helper import (
     SubtitleCancelled,
@@ -490,6 +490,17 @@ class DownloadCancelled(_YdlDownloadCancelled):
     """Raised when user explicitly cancels/removes a download (bypasses yt-dlp ignoreerrors)."""
 
 
+class _CombinedStopEvent:
+    """Duck-typed Event so FFmpeg subtitle mux/burn stops immediately on either Cancel OR Pause/App-Close."""
+
+    def __init__(self, pause_event: threading.Event | None, cancel_event: threading.Event | None) -> None:
+        self._pause = pause_event
+        self._cancel = cancel_event
+
+    def is_set(self) -> bool:
+        return bool((self._cancel and self._cancel.is_set()) or (self._pause and self._pause.is_set()))
+
+
 @dataclass
 class MediaInfo:
     url: str
@@ -569,6 +580,57 @@ def check_aria2c() -> tuple[bool, str]:
         return True, match.group(1) if match else "Available"
     except Exception:
         return True, "Available"
+
+
+def find_deno() -> str | None:
+    for base in (BUNDLE_DIR, APP_DIR):
+        for candidate in (base / "bin" / "deno.exe", base / "deno.exe"):
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("deno")
+
+
+def find_node() -> str | None:
+    for base in (BUNDLE_DIR, APP_DIR):
+        for candidate in (base / "bin" / "node.exe", base / "node.exe"):
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("node")
+
+
+def build_js_runtimes() -> dict[str, dict[str, Any]]:
+    """Build explicit js_runtimes map so yt-dlp finds Deno/Node even in %LOCALAPPDATA%\\MediaDrop\\bin."""
+    runtimes: dict[str, dict[str, Any]] = {}
+    deno_p = find_deno()
+    node_p = find_node()
+    if deno_p:
+        runtimes["deno"] = {"path": deno_p}
+    if node_p:
+        runtimes["node"] = {"path": node_p}
+    return runtimes if runtimes else {"deno": {}, "node": {}}
+
+
+def check_js_runtime() -> tuple[bool, str]:
+    for label, path in (("Deno", find_deno()), ("Node", find_node())):
+        if not path:
+            continue
+        try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                [path, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                creationflags=creationflags,
+            )
+            first = ((proc.stdout or proc.stderr or "").splitlines() or [""])[0].strip()
+            if label == "Deno":
+                m = re.search(r"deno\s+([^\s]+)", first, re.IGNORECASE)
+                return True, f"Deno {m.group(1)}" if m else "Deno"
+            return True, f"Node {first.lstrip('vV')}" if first else "Node"
+        except Exception:
+            return True, label
+    return False, "Not found"
 
 
 def get_ytdlp_version() -> str:
@@ -709,13 +771,62 @@ def count_playlist_items_spec(spec: str) -> int:
     return total
 
 
+_WIN_RESERVED_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
 def sanitize_windows_title(title: str) -> str:
-    """Approximate yt-dlp windowsfilenames sanitization for fast duplicate file matching."""
+    """Approximate yt-dlp windowsfilenames sanitization with Windows reserved device-name protection."""
     if not title:
         return ""
     repl = {'"': "'", ":": " -", "|": "-", "/": "_", "\\": "_", "?": "", "*": "_", "<": "_", ">": "_"}
-    out = "".join(repl.get(ch, ch) for ch in title)
-    return out.strip().rstrip(".")
+    out = "".join(repl.get(ch, ch) for ch in title if ord(ch) >= 32)
+    out = out.strip().rstrip(". ")
+    base_check = out.split(".", 1)[0].strip().upper()
+    if base_check in _WIN_RESERVED_NAMES:
+        out = f"_{out}"
+    return out
+
+
+def format_quality_tag(mode: str, fmt: str, quality: str) -> str:
+    """Short deterministic quality tag for collision-free filenames & quality-aware duplicate detection."""
+    m = (mode or "video").strip().lower()
+    f = (fmt or "").strip().lower().lstrip(".")
+    q = (quality or "").strip()
+    if m == "audio":
+        if f in ("flac", "wav"):
+            return f.upper()
+        m_k = re.search(r"(\d{2,4})\s*k", q, re.IGNORECASE)
+        if m_k:
+            return f"{m_k.group(1)}k"
+        return re.sub(r"[^A-Za-z0-9_-]", "", q)[:10] or f.upper() or "Audio"
+    if m == "subtitles":
+        return ""
+    max_h = parse_quality_max_height(q)
+    if max_h:
+        return f"{max_h}p"
+    if not q or q.lower() == "best":
+        return "Best"
+    return re.sub(r"[^A-Za-z0-9_-]", "", q)[:12] or "Best"
+
+
+def next_noncolliding_path(target: Path) -> Path:
+    """Return `target` if free, otherwise `stem (2).ext`, `stem (3).ext`, etc. so existing files are never overwritten."""
+    if not target.exists():
+        return target
+    base_stem = re.sub(r"\s+\(\d+\)$", "", target.stem)
+    counter = 2
+    while True:
+        cand = target.with_name(f"{base_stem} ({counter}){target.suffix}")
+        if not cand.exists():
+            return cand
+        counter += 1
 
 
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".wav", ".opus"}
@@ -779,8 +890,10 @@ def check_duplicate_status(
     save_dir: str,
     history_items: list[Any],
     target_ext: str = "",
+    quality: str = "",
+    audio_track: str = "",
 ) -> dict[str, Any]:
-    """Detect whether a single video or playlist items already exist in history, archive, or disk (separating audio vs video)."""
+    """Detect whether a single video or playlist items already exist (quality & audio-track aware for single items)."""
     clean_ext = f".{target_ext.lower().lstrip('.')}" if target_ext else ""
     target_mode = "audio" if clean_ext in AUDIO_EXTENSIONS else ("subtitles" if clean_ext in (".srt", ".vtt", ".ass") else "video")
     if target_mode == "subtitles":
@@ -795,8 +908,12 @@ def check_duplicate_status(
 
     match_exts = AUDIO_EXTENSIONS if target_mode == "audio" else VIDEO_EXTENSIONS
     archive_ids = read_archive_ids(save_dir, mode=target_mode)
-    completed_by_vid: dict[str, str] = {}
-    completed_by_url: dict[str, str] = {}
+    req_q_tag = format_quality_tag(target_mode, clean_ext, quality).lower() if quality else ""
+    req_a_tag = format_audio_track_tag(audio_track).lower() if (target_mode == "video" and audio_track) else ""
+
+    completed_any_vid: set[str] = set()
+    completed_match_by_vid: dict[str, str] = {}
+    completed_match_by_url: dict[str, str] = {}
 
     for it in history_items:
         if getattr(it, "status", "") == "completed":
@@ -807,12 +924,20 @@ def check_duplicate_status(
             if out_p and os.path.isfile(out_p):
                 vid = getattr(it, "video_id", "") or extract_youtube_video_id(getattr(it, "url", ""))
                 if vid:
-                    completed_by_vid[vid] = out_p
+                    completed_any_vid.add(vid)
+                it_q_tag = format_quality_tag(it_mode, getattr(it, "format", ""), getattr(it, "quality", "")).lower()
+                it_a_tag = format_audio_track_tag(getattr(it, "audio_track", "")).lower() if it_mode == "video" else ""
+                if req_q_tag and it_q_tag and it_q_tag != req_q_tag:
+                    continue
+                if it_a_tag != req_a_tag:
+                    continue
+                if vid and vid not in completed_match_by_vid:
+                    completed_match_by_vid[vid] = out_p
                 u = (getattr(it, "url", "") or "").strip()
-                if u:
-                    completed_by_url[u] = out_p
+                if u and u not in completed_match_by_url:
+                    completed_match_by_url[u] = out_p
 
-    known_ids = set(archive_ids) | set(completed_by_vid.keys())
+    known_ids = set(archive_ids) | completed_any_vid
 
     if is_playlist:
         dup_count = 0
@@ -832,32 +957,42 @@ def check_duplicate_status(
         }
 
     vid = video_id or extract_youtube_video_id(url)
-    # 1. Exact completed history match with existing file on disk
-    if vid and vid in completed_by_vid:
+    # 1. Exact completed history match (same mode, quality & audio track) with existing file on disk
+    if vid and vid in completed_match_by_vid:
         return {
             "is_duplicate": True,
             "is_playlist": False,
             "duplicate_count": 1,
             "total_count": 1,
-            "existing_path": completed_by_vid[vid],
+            "existing_path": completed_match_by_vid[vid],
             "reason": "file",
         }
-    if url.strip() in completed_by_url:
+    if url.strip() in completed_match_by_url:
         return {
             "is_duplicate": True,
             "is_playlist": False,
             "duplicate_count": 1,
             "total_count": 1,
-            "existing_path": completed_by_url[url.strip()],
+            "existing_path": completed_match_by_url[url.strip()],
             "reason": "file",
         }
 
-    # 2. Matching filename on disk inside save_dir (same media family: audio vs video)
-    if title and save_dir and os.path.isdir(save_dir):
-        clean_stem = sanitize_windows_title(title)
-        if clean_stem:
-            if clean_ext:
-                exact_candidate = Path(save_dir) / f"{clean_stem}{clean_ext}"
+    # 2. Matching filename on disk inside save_dir (aware of [quality] & [id] tags + legacy untagged files)
+    if save_dir and os.path.isdir(save_dir):
+        clean_stem = sanitize_windows_title(title) if title else ""
+        q_disp = format_quality_tag(target_mode, clean_ext, quality) if quality else ""
+        a_disp = format_audio_track_tag(audio_track) if (target_mode == "video" and audio_track) else ""
+
+        if clean_stem and clean_ext:
+            candidates: list[Path] = []
+            tags_part = "".join(f" [{tg}]" for tg in (q_disp, a_disp) if tg)
+            if vid:
+                candidates.append(Path(save_dir) / f"{clean_stem[:135]}{tags_part} [{vid}]{clean_ext}")
+            if tags_part:
+                candidates.append(Path(save_dir) / f"{clean_stem[:135]}{tags_part}{clean_ext}")
+            if not req_q_tag and not req_a_tag:
+                candidates.append(Path(save_dir) / f"{clean_stem}{clean_ext}")
+            for exact_candidate in candidates:
                 if exact_candidate.is_file():
                     return {
                         "is_duplicate": True,
@@ -867,24 +1002,52 @@ def check_duplicate_status(
                         "existing_path": str(exact_candidate),
                         "reason": "filename",
                     }
-            try:
-                low_stem = clean_stem.lower()[:120]
-                for child in Path(save_dir).iterdir():
-                    if child.is_file() and child.suffix.lower() in match_exts:
-                        if child.stem.lower()[:120] == low_stem:
-                            return {
-                                "is_duplicate": True,
-                                "is_playlist": False,
-                                "duplicate_count": 1,
-                                "total_count": 1,
-                                "existing_path": str(child),
-                                "reason": "filename",
-                            }
-            except Exception:
-                pass
 
-    # 3. Video ID recorded in mode-specific archive file
-    if vid and vid in archive_ids:
+        try:
+            vid_tok = f"[{vid.lower()}]" if vid else ""
+            q_tok = f"[{req_q_tag}]" if req_q_tag else ""
+            a_tok = f"[{req_a_tag}]" if req_a_tag else ""
+            low_stem = clean_stem.lower()[:110] if clean_stem else ""
+            for child in Path(save_dir).iterdir():
+                if not (child.is_file() and child.suffix.lower() in match_exts):
+                    continue
+                c_stem_low = child.stem.lower()
+                if vid_tok and vid_tok in c_stem_low:
+                    if q_tok and q_tok not in c_stem_low:
+                        continue
+                    if a_tok and a_tok not in c_stem_low:
+                        continue
+                    if not a_tok and re.search(r"\[a\d+\]", c_stem_low):
+                        continue
+                    return {
+                        "is_duplicate": True,
+                        "is_playlist": False,
+                        "duplicate_count": 1,
+                        "total_count": 1,
+                        "existing_path": str(child),
+                        "reason": "filename",
+                    }
+                # Legacy untagged file match (only when no other quality of this video is known in history)
+                if (
+                    low_stem
+                    and not req_a_tag
+                    and "[" not in c_stem_low
+                    and c_stem_low[:110] == low_stem
+                    and (not vid or vid not in completed_any_vid)
+                ):
+                    return {
+                        "is_duplicate": True,
+                        "is_playlist": False,
+                        "duplicate_count": 1,
+                        "total_count": 1,
+                        "existing_path": str(child),
+                        "reason": "filename",
+                    }
+        except Exception:
+            pass
+
+    # 3. Video ID recorded in external mode-specific archive file (only when history has no quality record for vid)
+    if vid and vid in archive_ids and vid not in completed_any_vid and not req_a_tag:
         return {
             "is_duplicate": True,
             "is_playlist": False,
@@ -910,7 +1073,7 @@ def check_duplicate_status(
 
 
 def download_thumbnail(url: str, item_id: str, proxy: ResolvedProxy | None = None) -> str:
-    """Download and cache thumbnail locally through active HTTP proxy if enabled (prefers fast mqdefault on YouTube)."""
+    """Download and cache thumbnail locally through active HTTP/SOCKS5/authenticated proxy."""
     if not url:
         return ""
     try:
@@ -920,16 +1083,9 @@ def download_thumbnail(url: str, item_id: str, proxy: ResolvedProxy | None = Non
         fast_url = url
         if "i.ytimg.com/vi/" in url and ("maxresdefault" in url or "sddefault" in url):
             fast_url = re.sub(r"/(?:maxresdefault|sddefault)\.(?:jpg|webp)", "/mqdefault.jpg", url)
-        handlers: list[Any] = []
-        if proxy:
-            if proxy.active and proxy.aria2_proxy:
-                handlers.append(urllib.request.ProxyHandler({"http": proxy.aria2_proxy, "https": proxy.aria2_proxy}))
-            else:
-                handlers.append(urllib.request.ProxyHandler({}))
-        opener = urllib.request.build_opener(*handlers)
-        req = urllib.request.Request(fast_url, headers={"User-Agent": "Mozilla/5.0"})
-        with opener.open(req, timeout=8) as resp:
-            data = resp.read()
+        status, data = http_get_bytes(fast_url, proxy=proxy, headers={"User-Agent": "Mozilla/5.0"}, timeout=8.0)
+        if status >= 400 or not data:
+            return ""
         from io import BytesIO
         from PIL import Image
 
@@ -942,7 +1098,7 @@ def download_thumbnail(url: str, item_id: str, proxy: ResolvedProxy | None = Non
 
 
 def fetch_youtube_oembed_fast(url: str, proxy: ResolvedProxy | None = None) -> MediaInfo | None:
-    """Ultra-fast (~0.3s) YouTube metadata preview via official oEmbed endpoint (no JS/innertube overhead)."""
+    """Ultra-fast (~0.3s) YouTube metadata preview via official oEmbed endpoint (HTTP/SOCKS5 proxy aware)."""
     vid_id = extract_youtube_video_id(url)
     if not vid_id:
         return None
@@ -955,17 +1111,11 @@ def fetch_youtube_oembed_fast(url: str, proxy: ResolvedProxy | None = None) -> M
 
     canonical = f"https://www.youtube.com/watch?v={vid_id}"
     oembed_url = f"https://www.youtube.com/oembed?url={urllib.parse.quote(canonical, safe='')}&format=json"
-    handlers: list[Any] = []
-    if proxy:
-        if proxy.active and proxy.aria2_proxy:
-            handlers.append(urllib.request.ProxyHandler({"http": proxy.aria2_proxy, "https": proxy.aria2_proxy}))
-        else:
-            handlers.append(urllib.request.ProxyHandler({}))
-    opener = urllib.request.build_opener(*handlers)
     try:
-        req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
-        with opener.open(req, timeout=4.0) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        status, raw_body = http_get_bytes(oembed_url, proxy=proxy, headers={"User-Agent": "Mozilla/5.0"}, timeout=4.0)
+        if status >= 400 or not raw_body:
+            return None
+        data = json.loads(raw_body.decode("utf-8", errors="replace"))
         title = str(data.get("title") or "").strip()
         if not title:
             return None
@@ -991,13 +1141,15 @@ def fetch_youtube_oembed_fast(url: str, proxy: ResolvedProxy | None = None) -> M
         return None
 
 
-# Short-lived in-memory cache of raw yt-dlp info dicts so subtitle-only & quick re-previews take 0ms!
+# Short-lived thread-safe in-memory cache of raw yt-dlp info dicts so subtitle-only & quick re-previews take 0ms!
+_CACHE_LOCK = threading.Lock()
 _RAW_INFO_CACHE: dict[str, tuple[float, dict[str, Any], Any]] = {}
 
 
 def get_cached_raw_info(url: str) -> tuple[dict[str, Any] | None, Any]:
     key = (url or "").strip()
-    hit = _RAW_INFO_CACHE.get(key)
+    with _CACHE_LOCK:
+        hit = _RAW_INFO_CACHE.get(key)
     if hit and (time.monotonic() - hit[0]) < 600.0:
         return hit[1], hit[2]
     return None, None
@@ -1223,9 +1375,10 @@ def _fetch_youtube_watch_fast(
         "subtitles": manual_subs,
         "automatic_captions": auto_subs,
     }
-    if len(_RAW_INFO_CACHE) > 20:
-        _RAW_INFO_CACHE.clear()
-    _RAW_INFO_CACHE[url.strip()] = (time.monotonic(), synthetic_info, jar)
+    with _CACHE_LOCK:
+        if len(_RAW_INFO_CACHE) > 20:
+            _RAW_INFO_CACHE.clear()
+        _RAW_INFO_CACHE[url.strip()] = (time.monotonic(), synthetic_info, jar)
 
     avail_subs = extract_available_subtitles(synthetic_info)
     return MediaInfo(
@@ -1304,7 +1457,7 @@ def fetch_info(
         "noplaylist": noplaylist,
         "ignoreerrors": is_playlist_req,
         "socket_timeout": 18,
-        "js_runtimes": {"node": {}, "deno": {}},
+        "js_runtimes": build_js_runtimes(),
         # Skip heavy DASH/HLS manifest fetches during preview — keeps 100% of subtitles & metadata!
         "extractor_args": {"youtube": {"skip": ["dash", "hls"]}},
     }
@@ -1322,9 +1475,10 @@ def fetch_info(
 
     is_playlist = info.get("_type") == "playlist" or "entries" in info
     if not is_playlist:
-        if len(_RAW_INFO_CACHE) > 20:
-            _RAW_INFO_CACHE.clear()
-        _RAW_INFO_CACHE[url.strip()] = (time.monotonic(), info, jar)
+        with _CACHE_LOCK:
+            if len(_RAW_INFO_CACHE) > 20:
+                _RAW_INFO_CACHE.clear()
+            _RAW_INFO_CACHE[url.strip()] = (time.monotonic(), info, jar)
     raw_entries = list(info.get("entries") or []) if is_playlist else []
 
     parsed_entries: list[dict[str, Any]] = []
@@ -1455,6 +1609,8 @@ def build_ydl_options(
     skip_existing: bool = True,
     force_overwrite: bool = False,
     is_resuming: bool = False,
+    item_id: str = "",
+    resume_target_path: str = "",
     subtitles: bool = False,
     subtitle_langs: str = "en",
     subtitle_mode: str = "none",
@@ -1473,7 +1629,7 @@ def build_ydl_options(
     force_ipv4: bool = True,
     proxy: ResolvedProxy | None = None,
 ) -> dict[str, Any]:
-    """Construct resume-friendly, proxy-aware, high-speed yt-dlp options."""
+    """Construct resume-friendly, proxy-aware, collision-safe, high-speed yt-dlp options."""
     os.makedirs(save_dir, exist_ok=True)
     mode = (mode or "video").lower()
     fmt = (fmt or ("mp4" if mode == "video" else "mp3")).lower()
@@ -1504,25 +1660,30 @@ def build_ydl_options(
     if has_clip and clip_s is not None and clip_e is not None and clip_e <= clip_s:
         has_clip = False
 
+    q_tag = format_quality_tag(mode, fmt, quality)
     audio_tag = format_audio_track_tag(audio_track) if (mode == "video" and not is_playlist) else ""
 
     if is_playlist:
+        q_part = f" [{q_tag}]" if q_tag else ""
         outtmpl = os.path.join(
             save_dir,
             "%(playlist_title,title).100B",
-            "%(playlist_index)02d - %(title).140B.%(ext)s",
+            f"%(playlist_index)02d - %(title).120B{q_part} [%(id)s].%(ext)s",
         )
+    elif resume_target_path and is_resuming:
+        # Lock Resume onto the exact previously chosen non-colliding path (e.g. "Title [1080p] [id] (2).mp4")
+        rp = Path(resume_target_path)
+        outtmpl = os.path.join(str(rp.parent), f"{rp.stem}.%(ext)s")
     else:
         tags: list[str] = []
+        if q_tag:
+            tags.append(q_tag)
         if audio_tag:
             tags.append(audio_tag)
         if has_clip:
             tags.append(format_clip_tag(clip_s, clip_e))
-        if tags:
-            suffix = " " + " ".join(f"[{tg}]" for tg in tags)
-            outtmpl = os.path.join(save_dir, f"%(title).150B{suffix}.%(ext)s")
-        else:
-            outtmpl = os.path.join(save_dir, "%(title).180B.%(ext)s")
+        tag_str = "".join(f" [{tg}]" for tg in tags)
+        outtmpl = os.path.join(save_dir, f"%(title).135B{tag_str} [%(id)s].%(ext)s")
 
     cookie_opts = build_cookie_options(cookies_source, cookies_file)
     postprocessors: list[dict[str, Any]] = []
@@ -1532,7 +1693,7 @@ def build_ydl_options(
         "ignoreerrors": bool(is_playlist),
         "continuedl": True,
         "nopart": False,
-        "overwrites": bool(force_overwrite and not is_resuming),
+        "overwrites": False,
         "concurrent_fragment_downloads": conns if turbo_mode else 4,
         "http_chunk_size": 10 * 1024 * 1024,
         "retries": 10,
@@ -1545,11 +1706,13 @@ def build_ydl_options(
             "fragment": lambda n: min(2 * n, 15),
         },
         "windowsfilenames": True,
-        "js_runtimes": {"node": {}, "deno": {}},
+        "js_runtimes": build_js_runtimes(),
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
         # Private metadata carried for MediaDrop's Aria2TurboEngine & Subtitle Engine
+        "_md_item_id": item_id,
+        "_md_resume_target_path": resume_target_path if is_resuming else "",
         "_md_save_dir": save_dir,
         "_md_mode": mode,
         "_md_fmt": fmt,
@@ -1585,7 +1748,8 @@ def build_ydl_options(
     if ffmpeg_path:
         opts["ffmpeg_location"] = os.path.dirname(ffmpeg_path)
 
-    if skip_existing and not force_overwrite and not has_clip and not audio_tag:
+    # Only use yt-dlp's ID-only download_archive on playlists (single items use quality-aware duplicate/collision logic)
+    if is_playlist and skip_existing and not force_overwrite:
         opts["download_archive"] = str(archive_path_for_mode(save_dir, mode))
 
     if has_clip:
@@ -1596,7 +1760,6 @@ def build_ydl_options(
             [(clip_s or 0.0, clip_e if clip_e is not None else float("inf"))],
         )
         opts["force_keyframes_at_cuts"] = True
-        opts["overwrites"] = True
 
     if slow_mode and slow_mode_mbs > 0:
         opts["ratelimit"] = max(64 * 1024, int(slow_mode_mbs * 1024 * 1024))
@@ -1615,33 +1778,19 @@ def build_ydl_options(
         )
     else:
         max_h = parse_quality_max_height(quality)
+        res_sort = f"res:{max_h}" if max_h else "res"
+        if fmt == "mp4":
+            opts["format_sort"] = [res_sort, "vext:mp4", "aext:m4a"]
+        elif fmt == "webm":
+            opts["format_sort"] = [res_sort, "vext:webm", "aext:webm"]
+        else:
+            opts["format_sort"] = [res_sort]
+
         custom_audio = _build_custom_audio_expr(audio_track) if not is_playlist else ""
         if custom_audio:
-            if fmt == "mp4":
-                if max_h:
-                    v_expr = f"(bestvideo[height<={max_h}][ext=mp4]/bestvideo[height<={max_h}])"
-                    opts["format"] = f"{v_expr}+{custom_audio}"
-                else:
-                    v_expr = "(bestvideo[ext=mp4]/bestvideo)"
-                    opts["format"] = f"{v_expr}+{custom_audio}"
-            else:
-                if max_h:
-                    opts["format"] = f"bestvideo[height<={max_h}]+{custom_audio}"
-                else:
-                    opts["format"] = f"bestvideo+{custom_audio}"
-        elif fmt == "mp4":
-            if max_h:
-                opts["format"] = (
-                    f"bestvideo[height<={max_h}][ext=mp4]+bestaudio[ext=m4a]/"
-                    f"bestvideo[height<={max_h}]+bestaudio/best[height<={max_h}]/best"
-                )
-            else:
-                opts["format"] = "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+            opts["format"] = f"bestvideo+{custom_audio}"
         else:
-            if max_h:
-                opts["format"] = f"bestvideo[height<={max_h}]+bestaudio/best[height<={max_h}]/best"
-            else:
-                opts["format"] = "bestvideo+bestaudio/best"
+            opts["format"] = "bestvideo+bestaudio/best"
         opts["merge_output_format"] = fmt
 
         if has_subs and sub_source == "video" and is_playlist:
@@ -1717,7 +1866,8 @@ _TURBO_STREAM_CACHE: dict[tuple[str, str, str, str, str, str], dict[str, Any]] =
 
 
 def clear_turbo_stream_cache() -> None:
-    _TURBO_STREAM_CACHE.clear()
+    with _CACHE_LOCK:
+        _TURBO_STREAM_CACHE.clear()
 
 
 def _min_stream_expiry(streams: list[dict[str, Any]]) -> float:
@@ -1783,16 +1933,20 @@ def _try_turbo_aria2_download(
         return None
 
     audio_track = str(raw_opts.get("_md_audio_track") or "")
+    item_id = str(raw_opts.get("_md_item_id") or "")
+    is_resuming = bool(raw_opts.get("_md_is_resuming", False))
+    resume_target_path = str(raw_opts.get("_md_resume_target_path") or "")
     cache_key = (url.strip(), mode, fmt, quality, audio_track, save_dir)
     used_cache = False
-    cached = _TURBO_STREAM_CACHE.get(cache_key) if _allow_cache else None
+    with _CACHE_LOCK:
+        cached = _TURBO_STREAM_CACHE.get(cache_key) if _allow_cache else None
 
     if cached and time.time() < float(cached.get("expire_ts", 0.0)) - 600.0:
         used_cache = True
         info = cached["info"]
         vid_id = cached["vid_id"]
         extractor = cached["extractor"]
-        final_output = cached["final_output"]
+        base_output: Path = cached["base_output"]
         streams = cached["streams"]
         cookiejar = cached["cookiejar"]
     else:
@@ -1826,15 +1980,9 @@ def _try_turbo_aria2_download(
                 }
             )
 
-            # Compute exact final output path on the target drive
+            # Compute base output path on the target drive
             prepared = Path(ydl.prepare_filename(info))
-            final_output = prepared.with_suffix(f".{fmt}")
-
-            if skip_existing and not force_overwrite and not audio_track:
-                if final_output.is_file() or (vid_id and vid_id in read_archive_ids(save_dir, mode=mode)):
-                    if final_output.is_file():
-                        on_progress({"event": "skipped", "skipped_count": 1})
-                        return str(final_output)
+            base_output = prepared.with_suffix(f".{fmt}")
 
             req_formats = info.get("requested_formats")
             streams = list(req_formats) if req_formats else [info]
@@ -1848,27 +1996,43 @@ def _try_turbo_aria2_download(
 
             cookiejar = getattr(ydl, "cookiejar", None)
 
-        if len(_TURBO_STREAM_CACHE) > 25:
-            _TURBO_STREAM_CACHE.clear()
-        _TURBO_STREAM_CACHE[cache_key] = {
-            "info": info,
-            "vid_id": vid_id,
-            "extractor": extractor,
-            "final_output": final_output,
-            "streams": streams,
-            "cookiejar": cookiejar,
-            "expire_ts": _min_stream_expiry(streams),
-        }
+        with _CACHE_LOCK:
+            if len(_TURBO_STREAM_CACHE) > 25:
+                _TURBO_STREAM_CACHE.clear()
+            _TURBO_STREAM_CACHE[cache_key] = {
+                "info": info,
+                "vid_id": vid_id,
+                "extractor": extractor,
+                "base_output": base_output,
+                "streams": streams,
+                "cookiejar": cookiejar,
+                "expire_ts": _min_stream_expiry(streams),
+            }
+
+    if is_resuming and resume_target_path:
+        final_output = Path(resume_target_path)
+    elif skip_existing and not force_overwrite and not is_resuming and base_output.is_file():
+        on_progress({"event": "skipped", "skipped_count": 1})
+        return str(base_output)
+    elif not is_resuming and base_output.is_file():
+        # Never overwrite an existing completed file when clicking "Download again" or on collision
+        final_output = next_noncolliding_path(base_output)
+    else:
+        final_output = base_output
+
+    on_progress({"event": "target_path", "target_path": str(final_output)})
 
     if cancel_event.is_set():
         raise DownloadCancelled("Cancelled by user")
     if pause_event.is_set():
         raise DownloadPaused("Paused by user")
 
-    # Prepare temp part directory on the SAME drive as save_dir so final move/mux has 0ms cross-drive copy
+    # Prepare temp part directory on the SAME drive as save_dir so final move/mux has 0ms cross-drive copy.
+    # Include item_id in safe_token so two concurrent downloads of the same video at different qualities NEVER collide!
     parts_dir = Path(save_dir) / ".mediadrop_parts"
     parts_dir.mkdir(parents=True, exist_ok=True)
-    safe_token = re.sub(r"[^A-Za-z0-9_-]", "_", vid_id or uuid.uuid4().hex[:10])[:32]
+    raw_token = f"{vid_id}_{item_id}" if (vid_id and item_id) else (item_id or vid_id or uuid.uuid4().hex[:10])
+    safe_token = re.sub(r"[^A-Za-z0-9_-]", "_", raw_token)[:48]
 
     conns = max(2, min(16, int(raw_opts.get("_md_turbo_conns") or 8)))
     force_ipv4 = bool(raw_opts.get("_md_force_ipv4", True))
@@ -1942,8 +2106,6 @@ def _try_turbo_aria2_download(
         if not rpc_ready:
             return None
 
-        is_resuming = bool(raw_opts.get("_md_is_resuming", False))
-
         # Submit all streams (Video + Audio simultaneously!)
         for idx, st in enumerate(streams):
             ext = str(st.get("ext") or f"s{idx}").lstrip(".")
@@ -1953,8 +2115,8 @@ def _try_turbo_aria2_download(
             part_path = parts_dir / out_name
             part_paths.append(part_path)
 
-            # NEVER wipe saved .part / .aria2 progress when resuming a paused download!
-            if force_overwrite and not is_resuming and part_path.exists():
+            # Wipe stale .part only on fresh start (never when resuming!)
+            if not is_resuming and part_path.exists():
                 _cleanup_part_files([part_path])
 
             headers_list: list[str] = []
@@ -2041,7 +2203,8 @@ def _try_turbo_aria2_download(
 
                 if status_str == "error":
                     # If cached URL expired/403'd (e.g. VPN IP changed), clear cache and retry cleanly once!
-                    _TURBO_STREAM_CACHE.pop(cache_key, None)
+                    with _CACHE_LOCK:
+                        _TURBO_STREAM_CACHE.pop(cache_key, None)
                     if used_cache:
                         try:
                             _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.forceShutdown")
@@ -2210,6 +2373,7 @@ def _try_turbo_aria2_download(
                         sub_tracks = []
 
                 if sub_tracks:
+                    sub_stop_ev: Any = _CombinedStopEvent(pause_event, cancel_event)
                     if sub_mode == "soft":
                         on_progress({"event": "processing", "percent": 100.0, "status_detail": "Embedding subtitle (Soft-sub)..."})
                         embed_soft_subtitles(
@@ -2218,7 +2382,7 @@ def _try_turbo_aria2_download(
                             sub_tracks=sub_tracks,
                             output_path=final_output,
                             fmt=fmt,
-                            cancel_event=cancel_event,
+                            cancel_event=sub_stop_ev,
                         )
                         if temp_final != final_output and temp_final.exists():
                             temp_final.unlink(missing_ok=True)
@@ -2242,7 +2406,7 @@ def _try_turbo_aria2_download(
                             fmt=fmt,
                             font_size=sub_font_size,
                             duration_hint=vid_dur,
-                            cancel_event=cancel_event,
+                            cancel_event=sub_stop_ev,
                             on_progress=_on_burn_prog,
                         )
                         if temp_final != final_output and temp_final.exists():
@@ -2276,6 +2440,9 @@ def _try_turbo_aria2_download(
         return str(final_output)
 
     except SubtitleCancelled:
+        if pause_event.is_set() and not cancel_event.is_set():
+            raise DownloadPaused("Paused by user")
+        _cleanup_part_files(part_paths)
         raise DownloadCancelled("Cancelled by user")
     except (DownloadPaused, DownloadCancelled):
         raise
@@ -2299,7 +2466,7 @@ def _try_turbo_aria2_download(
 
 
 class _YdlLogger:
-    """Captures skipped-item messages and checks pause/cancel events frequently."""
+    """Captures skipped-item and per-item error messages while checking pause/cancel events frequently."""
 
     def __init__(
         self,
@@ -2307,11 +2474,13 @@ class _YdlLogger:
         cancel_event: threading.Event,
         on_skip: Callable[[], None],
         on_log: Callable[[str], None],
+        on_error: Callable[[str], None] | None = None,
     ) -> None:
         self.pause_event = pause_event
         self.cancel_event = cancel_event
         self.on_skip = on_skip
         self.on_log = on_log
+        self.on_error = on_error
 
     def _check_control(self) -> None:
         if self.cancel_event.is_set():
@@ -2336,7 +2505,10 @@ class _YdlLogger:
         self.on_log(msg)
 
     def error(self, msg: str) -> None:
+        self._check_control()
         self.on_log(msg)
+        if self.on_error is not None:
+            self.on_error(msg)
 
 
 def download_subtitles_only(
@@ -2382,7 +2554,7 @@ def download_subtitles_only(
                 "skip_download": True,
                 "noplaylist": True,
                 "socket_timeout": 18,
-                "js_runtimes": {"node": {}, "deno": {}},
+                "js_runtimes": build_js_runtimes(),
                 "extractor_args": {"youtube": {"skip": ["dash", "hls"]}},
             }
             _apply_network_opts(extract_opts, proxy, force_ipv4)
@@ -2395,7 +2567,9 @@ def download_subtitles_only(
             raise ValueError("Could not read video info for subtitles.")
 
         title = str(cached_info.get("title") or cached_info.get("id") or "Subtitles")
-        clean_stem = sanitize_windows_title(title)[:170] or "Subtitles"
+        vid_id_sub = sanitize_windows_title(str(cached_info.get("id") or ""))[:24]
+        base_stem = sanitize_windows_title(title)[:150] or "Subtitles"
+        clean_stem = f"{base_stem} [{vid_id_sub}]" if vid_id_sub else base_stem
         if on_progress:
             thumb = cached_info.get("thumbnail") or ""
             on_progress(
@@ -2442,7 +2616,7 @@ def download_subtitles_only(
             first_saved = ""
             for lang_code, spath in tracks:
                 ext = spath.suffix or f".{out_fmt}"
-                dest = Path(save_dir) / f"{clean_stem}.{lang_code}{ext}"
+                dest = next_noncolliding_path(Path(save_dir) / f"{clean_stem}.{lang_code}{ext}")
                 shutil.copy2(spath, dest)
                 if not first_saved:
                     first_saved = str(dest)
@@ -2457,8 +2631,11 @@ def download_subtitles_only(
     outtmpl = os.path.join(
         save_dir,
         "%(playlist_title,title).100B",
-        "%(playlist_index)02d - %(title).140B.%(ext)s",
+        "%(playlist_index)02d - %(title).125B [%(id)s].%(ext)s",
     )
+    pl_p_ev = pause_event or threading.Event()
+    pl_c_ev = cancel_event or threading.Event()
+    pl_sub_errors: list[str] = []
     opts: dict[str, Any] = {
         "outtmpl": outtmpl,
         "skip_download": True,
@@ -2471,8 +2648,9 @@ def download_subtitles_only(
         "sleep_interval_subtitles": 2,
         "windowsfilenames": True,
         "socket_timeout": 20,
-        "js_runtimes": {"node": {}, "deno": {}},
+        "js_runtimes": build_js_runtimes(),
         "extractor_args": {"youtube": {"skip": ["dash", "hls"]}},
+        "logger": _YdlLogger(pl_p_ev, pl_c_ev, lambda: None, lambda _m: None, on_error=lambda m: pl_sub_errors.append(m)),
         "quiet": True,
         "no_warnings": True,
     }
@@ -2484,11 +2662,28 @@ def download_subtitles_only(
     _apply_network_opts(opts, proxy, force_ipv4)
     opts.update(cookie_opts)
 
+    started_at = time.time() - 1.0
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        pl_title = sanitize_windows_title(str((info or {}).get("title") or ""))
+        if pl_c_ev.is_set():
+            raise DownloadCancelled("Cancelled by user")
+        if pl_p_ev.is_set():
+            raise DownloadPaused("Paused by user")
+        pl_title = sanitize_windows_title(str((info or {}).get("title") or ""))[:100]
         pl_folder = Path(save_dir) / pl_title if pl_title else Path(save_dir)
-        return str(pl_folder if pl_folder.is_dir() else Path(save_dir))
+        search_root = pl_folder if pl_folder.is_dir() else Path(save_dir)
+        written = [
+            p
+            for p in search_root.glob("*")
+            if p.is_file() and p.suffix.lower() in (".srt", ".vtt", ".ass") and p.stat().st_mtime >= started_at
+        ]
+        if not written:
+            raise RuntimeError(
+                (pl_sub_errors[-1] if pl_sub_errors else "No matching subtitles could be downloaded for this playlist.")
+            )
+        if pl_sub_errors and on_progress:
+            on_progress({"event": "warning", "message": f"{len(pl_sub_errors)} playlist subtitle(s) failed"})
+        return str(search_root)
 
 
 def download_media(
@@ -2510,6 +2705,7 @@ def download_media(
     state: dict[str, Any] = {
         "skipped_count": 0,
         "downloaded_count": 0,
+        "error_count": 0,
         "last_filepath": "",
         "playlist_index": 0,
         "playlist_count": 0,
@@ -2525,6 +2721,10 @@ def download_media(
 
     def handle_log(msg: str) -> None:
         state["last_error"] = msg
+
+    def handle_error(msg: str) -> None:
+        state["last_error"] = msg
+        state["error_count"] += 1
 
     def progress_hook(d: dict[str, Any]) -> None:
         if cancel_event.is_set():
@@ -2648,9 +2848,15 @@ def download_media(
             on_progress({"event": "processing", "status_detail": label})
 
     opts = {k: v for k, v in ydl_opts.items() if not k.startswith("_md_")}
-    opts["logger"] = _YdlLogger(pause_event, cancel_event, handle_skip, handle_log)
+    opts["logger"] = _YdlLogger(pause_event, cancel_event, handle_skip, handle_log, on_error=handle_error)
     opts["progress_hooks"] = [progress_hook]
     opts["postprocessor_hooks"] = [postprocessor_hook]
+
+    is_resuming_ydl = bool(ydl_opts.get("_md_is_resuming", False))
+    resume_target_ydl = str(ydl_opts.get("_md_resume_target_path") or "")
+    force_overwrite_ydl = bool(ydl_opts.get("_md_force_overwrite", False))
+    skip_existing_ydl = bool(ydl_opts.get("_md_skip_existing", True))
+    save_dir_ydl = str(ydl_opts.get("_md_save_dir") or "")
 
     sub_mode = str(ydl_opts.get("_md_subtitle_mode") or "none").lower()
     sub_source = str(ydl_opts.get("_md_subtitle_source") or "video").lower()
@@ -2716,6 +2922,7 @@ def download_media(
                     on_progress({"event": "warning", "message": "Subtitle download failed — right-click to attach"})
                     return [], info
 
+                sub_stop_ev: Any = _CombinedStopEvent(pause_event, cancel_event)
                 if sub_mode == "soft":
                     on_progress({"event": "processing", "percent": 100.0, "status_detail": "Embedding subtitle (Soft-sub)..."})
                     embed_soft_subtitles(
@@ -2724,7 +2931,7 @@ def download_media(
                         sub_tracks=tracks,
                         output_path=vid_path,
                         fmt=target_fmt,
-                        cancel_event=cancel_event,
+                        cancel_event=sub_stop_ev,
                     )
                 elif sub_mode == "hard":
                     dur = float(info.get("duration") or 0.0)
@@ -2740,7 +2947,7 @@ def download_media(
                         fmt=target_fmt,
                         font_size=sub_font_size,
                         duration_hint=dur,
-                        cancel_event=cancel_event,
+                        cancel_event=sub_stop_ev,
                         on_progress=_on_burn,
                     )
                 elif sub_mode == "separate":
@@ -2749,12 +2956,38 @@ def download_media(
                         suffix = f".{lang_code}{ext}" if (lang_code and lang_code != "und") else ext
                         shutil.copy2(spath, vid_path.with_name(vid_path.stem + suffix))
             except SubtitleCancelled:
+                if pause_event.is_set() and not cancel_event.is_set():
+                    raise DownloadPaused("Paused by user")
                 raise DownloadCancelled("Cancelled by user")
             finally:
                 if temp_sub_dir is not None:
                     shutil.rmtree(temp_sub_dir, ignore_errors=True)
 
             return to_delete, info
+
+    # For single-item fallback (e.g. HLS/clips/cover-art/SOCKS5), pre-resolve non-colliding filename when needed
+    if not is_playlist_job and not is_resuming_ydl and (force_overwrite_ydl or not skip_existing_ydl):
+        try:
+            probe_opts = dict(opts)
+            probe_opts["skip_download"] = True
+            probe_opts["progress_hooks"] = []
+            probe_opts["postprocessor_hooks"] = []
+            with yt_dlp.YoutubeDL(probe_opts) as probe_ydl:
+                p_info = probe_ydl.extract_info(url, download=False, process=False)
+                if isinstance(p_info, dict) and p_info.get("_type") != "playlist":
+                    cand = Path(probe_ydl.prepare_filename(p_info)).with_suffix(f".{target_fmt}")
+                    if cand.exists():
+                        free_cand = next_noncolliding_path(cand)
+                        opts["outtmpl"] = os.path.join(str(free_cand.parent), f"{free_cand.stem}.%(ext)s")
+                        on_progress({"event": "target_path", "target_path": str(free_cand)})
+                    else:
+                        on_progress({"event": "target_path", "target_path": str(cand)})
+        except (DownloadPaused, DownloadCancelled):
+            raise
+        except Exception:
+            pass
+    elif not is_playlist_job and is_resuming_ydl and resume_target_ydl:
+        on_progress({"event": "target_path", "target_path": resume_target_ydl})
 
     with yt_dlp.YoutubeDL(opts) as ydl:
         needs_custom_pp = mode == "video" and sub_mode in ("soft", "hard", "separate") and (
@@ -2770,12 +3003,19 @@ def download_media(
         if is_playlist_job:
             if state["downloaded_count"] == 0 and state["skipped_count"] == 0 and not state["last_filepath"]:
                 raise RuntimeError(state["last_error"] or "All playlist items failed to download.")
+            if state["error_count"] > 0 and (state["downloaded_count"] + state["skipped_count"]) > 0:
+                on_progress({"event": "warning", "message": f"{state['error_count']} playlist video(s) failed"})
         elif not info and state["downloaded_count"] == 0 and state["skipped_count"] == 0:
             raise RuntimeError(state["last_error"] or "Download failed.")
         if info and not state["last_filepath"]:
             try:
-                state["last_filepath"] = ydl.prepare_filename(info)
+                state["last_filepath"] = str(Path(ydl.prepare_filename(info)).with_suffix(f".{target_fmt}"))
             except Exception:
                 pass
+        if not is_playlist_job and isinstance(info, dict):
+            vid_done = str(info.get("id") or "")
+            ext_done = str(info.get("extractor_key") or info.get("extractor") or "youtube").lower()
+            if skip_existing_ydl and not force_overwrite_ydl and vid_done and save_dir_ydl:
+                record_in_archive(save_dir_ydl, ext_done, vid_done, mode=mode)
 
     return state["last_filepath"]

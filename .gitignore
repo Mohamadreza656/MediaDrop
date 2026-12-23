@@ -17,6 +17,7 @@ bin/*.exe
 dist/
 build/
 *.spec
+!MediaDrop.spec
 *.lnk
 
 # OS & editor junk

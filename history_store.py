@@ -55,6 +55,10 @@ class DownloadItem:
     playlist_count: int = 0
     skipped_count: int = 0
     output_path: str = ""
+    resume_target_path: str = ""
+    task_kind: str = "download"  # "download" | "attach_sub"
+    attach_source_path: str = ""
+    attach_keep_original: bool = True
     error_message: str = ""
     warning_note: str = ""
     status_detail: str = ""
@@ -89,13 +93,16 @@ class HistoryStore:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(raw, list):
                     for entry in raw:
-                        if isinstance(entry, dict) and entry.get("url"):
+                        if isinstance(entry, dict) and (entry.get("url") or entry.get("task_kind") == "attach_sub"):
                             item = DownloadItem.from_dict(entry)
                             if item.status in ("downloading", "queued"):
                                 item.status = "paused"
                                 item.speed_bps = 0.0
                                 item.eta = None
-                                if not item.status_detail or item.status_detail.startswith("Downloading") or item.status_detail.startswith("Turbo"):
+                                if (
+                                    not item.status_detail
+                                    or item.status_detail.startswith(("Downloading", "Turbo", "Burning", "Embedding", "Preparing", "Connecting", "Resuming"))
+                                ):
                                     item.status_detail = "Paused — ready to resume"
                             self._items.append(item)
             except Exception:
@@ -117,10 +124,24 @@ class HistoryStore:
 
     def _save_locked(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".json.tmp")
+        tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
         payload = [item.to_dict() for item in self._items]
-        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.path)
+        try:
+            tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            for attempt in range(3):
+                try:
+                    os.replace(tmp, self.path)
+                    break
+                except PermissionError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.04)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
 
     def all(self) -> list[DownloadItem]:
         with self._lock:

@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import threading
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+_SETTINGS_LOCK = threading.Lock()
 
 APP_VERSION = "1.0.0"
 GITHUB_REPO = "Mohamadreza656/MediaDrop"
@@ -122,11 +127,32 @@ def load_settings(path: Path = CONFIG_PATH) -> AppSettings:
         filtered = {k: v for k, v in raw.items() if k in valid_keys}
         return AppSettings(**filtered)
     except Exception:
+        try:
+            if path.exists() and path.stat().st_size > 0:
+                backup = path.with_name(f"{path.name}.corrupt.{int(time.time())}.bak")
+                shutil.copy2(path, backup)
+        except Exception:
+            pass
         return AppSettings()
 
 
 def save_settings(settings: AppSettings, path: Path = CONFIG_PATH) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp_path, path)
+    with _SETTINGS_LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp_path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
+            for attempt in range(3):
+                try:
+                    os.replace(tmp_path, path)
+                    break
+                except PermissionError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.04)
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
