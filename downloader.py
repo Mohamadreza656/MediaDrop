@@ -475,12 +475,19 @@ def extract_available_audio_tracks(formats: list[dict[str, Any]] | None, duratio
     return out
 
 
-class DownloadPaused(Exception):
-    """Raised when user pauses or closes the app while keeping partial files."""
+try:
+    from yt_dlp.utils import DownloadCancelled as _YdlDownloadCancelled
+except Exception:
+    class _YdlDownloadCancelled(Exception):  # type: ignore[no-redef]
+        pass
 
 
-class DownloadCancelled(Exception):
-    """Raised when user explicitly cancels/removes a download."""
+class DownloadPaused(_YdlDownloadCancelled):
+    """Raised when user pauses or closes the app while keeping partial files (bypasses yt-dlp ignoreerrors)."""
+
+
+class DownloadCancelled(_YdlDownloadCancelled):
+    """Raised when user explicitly cancels/removes a download (bypasses yt-dlp ignoreerrors)."""
 
 
 @dataclass
@@ -711,12 +718,21 @@ def sanitize_windows_title(title: str) -> str:
     return out.strip().rstrip(".")
 
 
-def read_archive_ids(save_dir: str) -> set[str]:
-    """Read all recorded video IDs from save_dir/downloaded_archive.txt."""
+AUDIO_EXTENSIONS = {".mp3", ".m4a", ".flac", ".wav", ".opus"}
+VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm"}
+
+
+def archive_path_for_mode(save_dir: str, mode: str = "video") -> Path:
+    fname = "downloaded_archive_audio.txt" if (mode or "").lower() == "audio" else "downloaded_archive.txt"
+    return Path(save_dir) / fname
+
+
+def read_archive_ids(save_dir: str, mode: str = "video") -> set[str]:
+    """Read all recorded video IDs from the mode-specific archive file in save_dir."""
     ids: set[str] = set()
     if not save_dir:
         return ids
-    archive_path = Path(save_dir) / "downloaded_archive.txt"
+    archive_path = archive_path_for_mode(save_dir, mode)
     if not archive_path.is_file():
         return ids
     try:
@@ -731,12 +747,12 @@ def read_archive_ids(save_dir: str) -> set[str]:
     return ids
 
 
-def record_in_archive(save_dir: str, extractor: str, video_id: str) -> None:
+def record_in_archive(save_dir: str, extractor: str, video_id: str, mode: str = "video") -> None:
     if not save_dir or not video_id:
         return
     ext_key = (extractor or "youtube").strip().lower()
-    archive_path = Path(save_dir) / "downloaded_archive.txt"
-    existing = read_archive_ids(save_dir)
+    archive_path = archive_path_for_mode(save_dir, mode)
+    existing = read_archive_ids(save_dir, mode)
     if video_id in existing:
         return
     try:
@@ -764,13 +780,29 @@ def check_duplicate_status(
     history_items: list[Any],
     target_ext: str = "",
 ) -> dict[str, Any]:
-    """Detect whether a single video or playlist items already exist in history, archive, or disk."""
-    archive_ids = read_archive_ids(save_dir)
+    """Detect whether a single video or playlist items already exist in history, archive, or disk (separating audio vs video)."""
+    clean_ext = f".{target_ext.lower().lstrip('.')}" if target_ext else ""
+    target_mode = "audio" if clean_ext in AUDIO_EXTENSIONS else ("subtitles" if clean_ext in (".srt", ".vtt", ".ass") else "video")
+    if target_mode == "subtitles":
+        return {
+            "is_duplicate": False,
+            "is_playlist": is_playlist,
+            "duplicate_count": 0,
+            "total_count": len(entries) if is_playlist else 1,
+            "existing_path": "",
+            "reason": "",
+        }
+
+    match_exts = AUDIO_EXTENSIONS if target_mode == "audio" else VIDEO_EXTENSIONS
+    archive_ids = read_archive_ids(save_dir, mode=target_mode)
     completed_by_vid: dict[str, str] = {}
     completed_by_url: dict[str, str] = {}
 
     for it in history_items:
         if getattr(it, "status", "") == "completed":
+            it_mode = (getattr(it, "mode", "") or "video").lower()
+            if it_mode != target_mode:
+                continue
             out_p = getattr(it, "output_path", "") or ""
             if out_p and os.path.isfile(out_p):
                 vid = getattr(it, "video_id", "") or extract_youtube_video_id(getattr(it, "url", ""))
@@ -820,12 +852,12 @@ def check_duplicate_status(
             "reason": "file",
         }
 
-    # 2. Matching filename on disk inside save_dir
+    # 2. Matching filename on disk inside save_dir (same media family: audio vs video)
     if title and save_dir and os.path.isdir(save_dir):
         clean_stem = sanitize_windows_title(title)
         if clean_stem:
-            if target_ext:
-                exact_candidate = Path(save_dir) / f"{clean_stem}.{target_ext.lstrip('.')}"
+            if clean_ext:
+                exact_candidate = Path(save_dir) / f"{clean_stem}{clean_ext}"
                 if exact_candidate.is_file():
                     return {
                         "is_duplicate": True,
@@ -838,7 +870,7 @@ def check_duplicate_status(
             try:
                 low_stem = clean_stem.lower()[:120]
                 for child in Path(save_dir).iterdir():
-                    if child.is_file() and child.suffix.lower() in MEDIA_EXTENSIONS:
+                    if child.is_file() and child.suffix.lower() in match_exts:
                         if child.stem.lower()[:120] == low_stem:
                             return {
                                 "is_duplicate": True,
@@ -851,7 +883,7 @@ def check_duplicate_status(
             except Exception:
                 pass
 
-    # 3. Video ID recorded in downloaded_archive.txt
+    # 3. Video ID recorded in mode-specific archive file
     if vid and vid in archive_ids:
         return {
             "is_duplicate": True,
@@ -1363,13 +1395,13 @@ def fetch_info(
 
 
 def _build_custom_audio_expr(audio_track: str) -> str:
-    """Build a resilient yt-dlp audio format selector from our UI audio_track token."""
+    """Build a strict yt-dlp audio format selector so chosen dub/track is never silently replaced."""
     tok = (audio_track or "").strip()
     if not tok or tok == "auto":
         return ""
     if tok.startswith("id:"):
         fid = re.sub(r"[^A-Za-z0-9_.-]", "", tok[3:])
-        return f"({fid}/bestaudio)" if fid else ""
+        return fid if fid else ""
     if tok.startswith("lang:"):
         parts = tok.split(":")
         lang = re.sub(r"[^A-Za-z0-9_-]", "", parts[1] if len(parts) > 1 else "")
@@ -1393,8 +1425,22 @@ def _build_custom_audio_expr(audio_track: str) -> str:
         elif ext:
             cands.append(f"bestaudio[language^={lang}][ext={ext}]")
             cands.append(f"bestaudio[language^={lang}]")
-        cands.append("bestaudio")
         return "(" + "/".join(dict.fromkeys(cands)) + ")"
+    return ""
+
+
+def format_audio_track_tag(audio_track: str) -> str:
+    """Short filename suffix when user explicitly selects an audio track (avoids overwriting different dubs)."""
+    tok = (audio_track or "").strip()
+    if not tok or tok == "auto":
+        return ""
+    if tok.startswith("lang:"):
+        parts = tok.split(":")
+        lang = re.sub(r"[^A-Za-z0-9_-]", "", parts[1] if len(parts) > 1 else "")
+        return lang.upper()[:12] if lang else ""
+    if tok.startswith("id:"):
+        fid = re.sub(r"[^A-Za-z0-9_-]", "", tok[3:])
+        return f"a{fid}"[:12] if fid else ""
     return ""
 
 
@@ -1458,17 +1504,25 @@ def build_ydl_options(
     if has_clip and clip_s is not None and clip_e is not None and clip_e <= clip_s:
         has_clip = False
 
+    audio_tag = format_audio_track_tag(audio_track) if (mode == "video" and not is_playlist) else ""
+
     if is_playlist:
         outtmpl = os.path.join(
             save_dir,
             "%(playlist_title,title).100B",
             "%(playlist_index)02d - %(title).140B.%(ext)s",
         )
-    elif has_clip:
-        clip_tag = format_clip_tag(clip_s, clip_e)
-        outtmpl = os.path.join(save_dir, f"%(title).155B [{clip_tag}].%(ext)s")
     else:
-        outtmpl = os.path.join(save_dir, "%(title).180B.%(ext)s")
+        tags: list[str] = []
+        if audio_tag:
+            tags.append(audio_tag)
+        if has_clip:
+            tags.append(format_clip_tag(clip_s, clip_e))
+        if tags:
+            suffix = " " + " ".join(f"[{tg}]" for tg in tags)
+            outtmpl = os.path.join(save_dir, f"%(title).150B{suffix}.%(ext)s")
+        else:
+            outtmpl = os.path.join(save_dir, "%(title).180B.%(ext)s")
 
     cookie_opts = build_cookie_options(cookies_source, cookies_file)
     postprocessors: list[dict[str, Any]] = []
@@ -1531,8 +1585,8 @@ def build_ydl_options(
     if ffmpeg_path:
         opts["ffmpeg_location"] = os.path.dirname(ffmpeg_path)
 
-    if skip_existing and not force_overwrite and not has_clip:
-        opts["download_archive"] = os.path.join(save_dir, "downloaded_archive.txt")
+    if skip_existing and not force_overwrite and not has_clip and not audio_tag:
+        opts["download_archive"] = str(archive_path_for_mode(save_dir, mode))
 
     if has_clip:
         from yt_dlp.utils import download_range_func
@@ -1566,15 +1620,15 @@ def build_ydl_options(
             if fmt == "mp4":
                 if max_h:
                     v_expr = f"(bestvideo[height<={max_h}][ext=mp4]/bestvideo[height<={max_h}])"
-                    opts["format"] = f"{v_expr}+{custom_audio}/best[height<={max_h}]/best"
+                    opts["format"] = f"{v_expr}+{custom_audio}"
                 else:
                     v_expr = "(bestvideo[ext=mp4]/bestvideo)"
-                    opts["format"] = f"{v_expr}+{custom_audio}/best"
+                    opts["format"] = f"{v_expr}+{custom_audio}"
             else:
                 if max_h:
-                    opts["format"] = f"bestvideo[height<={max_h}]+{custom_audio}/best[height<={max_h}]/best"
+                    opts["format"] = f"bestvideo[height<={max_h}]+{custom_audio}"
                 else:
-                    opts["format"] = f"bestvideo+{custom_audio}/best"
+                    opts["format"] = f"bestvideo+{custom_audio}"
         elif fmt == "mp4":
             if max_h:
                 opts["format"] = (
@@ -1776,8 +1830,8 @@ def _try_turbo_aria2_download(
             prepared = Path(ydl.prepare_filename(info))
             final_output = prepared.with_suffix(f".{fmt}")
 
-            if skip_existing and not force_overwrite:
-                if final_output.is_file() or (vid_id and vid_id in read_archive_ids(save_dir)):
+            if skip_existing and not force_overwrite and not audio_track:
+                if final_output.is_file() or (vid_id and vid_id in read_archive_ids(save_dir, mode=mode)):
                     if final_output.is_file():
                         on_progress({"event": "skipped", "skipped_count": 1})
                         return str(final_output)
@@ -2203,6 +2257,7 @@ def _try_turbo_aria2_download(
                             shutil.copy2(spath, sidecar)
                 else:
                     os.replace(temp_final, final_output)
+                    on_progress({"event": "warning", "message": "Subtitle download failed — right-click to attach"})
             else:
                 os.replace(temp_final, final_output)
         finally:
@@ -2215,8 +2270,8 @@ def _try_turbo_aria2_download(
         except Exception:
             pass
 
-        if skip_existing and not force_overwrite and vid_id:
-            record_in_archive(save_dir, extractor, vid_id)
+        if skip_existing and not force_overwrite and not audio_track and vid_id:
+            record_in_archive(save_dir, extractor, vid_id, mode=mode)
 
         return str(final_output)
 
@@ -2454,6 +2509,7 @@ def download_media(
 
     state: dict[str, Any] = {
         "skipped_count": 0,
+        "downloaded_count": 0,
         "last_filepath": "",
         "playlist_index": 0,
         "playlist_count": 0,
@@ -2555,6 +2611,7 @@ def download_media(
             filename = d.get("filename") or ""
             if filename:
                 state["last_filepath"] = filename
+            state["downloaded_count"] += 1
             state["last_emit_ts"] = 0.0
             on_progress(
                 {
@@ -2656,6 +2713,7 @@ def download_media(
                         tracks = []
 
                 if not tracks:
+                    on_progress({"event": "warning", "message": "Subtitle download failed — right-click to attach"})
                     return [], info
 
                 if sub_mode == "soft":
@@ -2705,6 +2763,15 @@ def download_media(
         if needs_custom_pp:
             ydl.add_post_processor(_MediaDropSubtitlePP(), when="post_process")
         info = ydl.extract_info(url, download=True)
+        if cancel_event.is_set():
+            raise DownloadCancelled("Cancelled by user")
+        if pause_event.is_set():
+            raise DownloadPaused("Paused by user")
+        if is_playlist_job:
+            if state["downloaded_count"] == 0 and state["skipped_count"] == 0 and not state["last_filepath"]:
+                raise RuntimeError(state["last_error"] or "All playlist items failed to download.")
+        elif not info and state["downloaded_count"] == 0 and state["skipped_count"] == 0:
+            raise RuntimeError(state["last_error"] or "Download failed.")
         if info and not state["last_filepath"]:
             try:
                 state["last_filepath"] = ydl.prepare_filename(info)

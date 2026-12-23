@@ -1,30 +1,39 @@
 # MediaDrop
 
-A fast, modern Windows desktop media downloader built with **Python**, **Edge WebView2 (`pywebview`)**, **yt-dlp**, **Aria2c Turbo**, and **FFmpeg** — supporting YouTube & 1,000+ websites with a clean 60fps Light/Dark interface in **English** and **Persian (فارسی)**.
+A fast, lightweight Windows desktop media downloader built with **Python**, **Edge WebView2 (`pywebview`)**, **yt-dlp**, **Aria2c Turbo**, and **FFmpeg** — supporting YouTube & 1,000+ websites with a clean 60fps Light/Dark interface in **English** and **Persian (فارسی)**.
+
+## Download (Windows 10 / 11 — 64-bit)
+
+Download the standalone single-file **`MediaDrop.exe`** directly from the [Latest Release](https://github.com/Mohamadreza656/MediaDrop/releases/latest) — no Python installation required.
+
+* **Windows SmartScreen:** Since `MediaDrop.exe` is not code-signed yet, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**.
+* **Automatic Prerequisites:**
+  * `Aria2c` and `yt-dlp` are bundled inside `MediaDrop.exe`.
+  * If **FFmpeg** is not installed on your PC, MediaDrop shows a one-click **Install FFmpeg (Auto)** banner (verified via official SHA-256 checksum).
+  * On older Windows 10 systems missing **Edge WebView2 Runtime**, MediaDrop prompts to download and install it automatically.
+* **Portable Mode:** By default, `MediaDrop.exe` stores its settings and history cleanly in `%LOCALAPPDATA%\MediaDrop`. To keep data next to the `.exe` instead, place an empty `portable.txt` file in the same folder.
 
 ## Key Features
 
-## Key Features
+- ⚡ **Turbo Dual-Stream Engine** — downloads video and audio concurrently with `aria2c` and merges losslessly via FFmpeg in <1s
+- ⏸️ **Reliable Pause & Resume** — resumes exact progress even after closing the app or restarting Windows
+- 🔊 **Audio Track Picker (Seal-style)** — choose multi-language dubbed tracks (e.g., Original / Persian / English) or specific codecs & bitrates (M4A, OPUS, Dolby 5.1)
+- 💬 **Subtitle Studio** — Soft-sub (<1s embed), Hard-sub (with Persian RTL & Windows-1256 support), separate `.srt`, Subtitles-only mode, and right-click subtitle attachment
+- ✂️ **Trim / Clip** — download only a specific `MM:SS` or `HH:MM:SS` time range
+- 📋 **Interactive Playlist Picker** — filter, Shift+Click range selection, skip already downloaded, and live total size estimates
+- 📊 **Windows Taskbar Progress Bar** — live green/yellow progress directly on the Windows taskbar icon
+- 🌐 **Auto Proxy & VPN Support** — works seamlessly with Windows System Proxy (`v2rayN`), system VPNs (Windscribe, etc.), custom HTTP/SOCKS5 proxies, or direct connections
+- 🔐 **Optional YouTube Sign-In** — fixes YouTube VPN verification checks; cookies stay strictly local on your PC
+- 💾 **Disk Space Warning & Safe Delete** — warns before low-space downloads and moves deleted files safely to the Windows Recycle Bin
+- 🎨 **English & Persian (RTL) UI** — smooth Dark Mode (with native Windows dark titlebar) and bundled Vazirmatn font
 
-- ⚡ **Turbo downloads** with aria2c
-- ⏸️ **Pause and resume**, even after closing the app
-- 💬 **Subtitles:** soft-sub, hard-sub (with Persian RTL support) or subtitle-only
-- ✂️ **Clip** a specific time range
-- 📋 **Playlist picker** with search, range selection and size estimates
-- 💾 **Low disk space warning** before downloading
-- 🌐 **Proxy support** (system proxy, v2rayN, Clash)
-- 🔐 **Optional YouTube sign-in** (cookies stay on your computer)
-- 🎨 **English and Persian UI** with dark mode
+## Run from Source
 
-## Requirements
-
-- **Windows 10 / 11** (Edge WebView2 runtime included on Windows)
+### Requirements
+- **Windows 10 / 11** (64-bit)
 - **Python 3.11+**
-- **FFmpeg** in system `PATH` (or placed in `bin/ffmpeg.exe`)
-- **Node.js** in system `PATH` (for YouTube `yt-dlp` JS runtime)
-- *(Optional)* **Aria2c** in `bin/aria2c.exe` or system `PATH` for Turbo multi-connection mode (automatically falls back to high-concurrency `yt-dlp` if absent).
-
-## Quick Start
+- **FFmpeg** in `PATH` or `bin/ffmpeg.exe` (or install in-app via the 1-click button)
+- *(Optional)* **Node.js** in `PATH` for YouTube JS runtime & **Aria2c** in `bin/aria2c.exe`
 
 ```powershell
 git clone https://github.com/Mohamadreza656/MediaDrop.git
@@ -38,6 +47,15 @@ python app.py
 ```
 
 Or double-click `Start App.bat` after installing dependencies.
+
+### Build Single-File `.exe`
+
+```powershell
+pip install pyinstaller
+pyinstaller --noconfirm MediaDrop.spec
+```
+
+The standalone executable is generated at `dist/MediaDrop.exe`.
 
 ## License
 

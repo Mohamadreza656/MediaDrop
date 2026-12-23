@@ -123,6 +123,48 @@ def read_win32_clipboard() -> str:
         user32.CloseClipboard()
 
 
+def send_to_recycle_bin(path: str) -> bool:
+    """Safely move a file to Windows Recycle Bin via SHFileOperationW (recoverable instead of permanent delete)."""
+    if not path or not os.path.exists(path):
+        return False
+    try:
+        from ctypes import wintypes
+
+        class SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [
+                ("hwnd", wintypes.HWND),
+                ("wFunc", wintypes.UINT),
+                ("pFrom", wintypes.LPCWSTR),
+                ("pTo", wintypes.LPCWSTR),
+                ("fFlags", ctypes.c_uint16),
+                ("fAnyOperationsAborted", wintypes.BOOL),
+                ("hNameMappings", ctypes.c_void_p),
+                ("lpszProgressTitle", wintypes.LPCWSTR),
+            ]
+
+        FO_DELETE = 3
+        FOF_SILENT = 0x0004
+        FOF_NOCONFIRMATION = 0x0010
+        FOF_ALLOWUNDO = 0x0040
+        FOF_NOERRORUI = 0x0400
+
+        norm = os.path.normpath(path) + "\0\0"
+        op = SHFILEOPSTRUCTW(
+            hwnd=None,
+            wFunc=FO_DELETE,
+            pFrom=norm,
+            pTo=None,
+            fFlags=FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI,
+            fAnyOperationsAborted=False,
+            hNameMappings=None,
+            lpszProgressTitle=None,
+        )
+        res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        return res == 0 and not op.fAnyOperationsAborted
+    except Exception:
+        return False
+
+
 def open_in_explorer(path: str, play_file: bool = False) -> None:
     """Play media file directly or reveal it inside Windows Explorer."""
     if not path:
@@ -788,11 +830,13 @@ class MediaDropController:
             )
 
         def _worker() -> None:
+            import hashlib
             import tempfile
             import urllib.request
             import zipfile
 
             zip_url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+            sha_url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256"
             tmp_zip = Path(tempfile.gettempdir()) / f"mediadrop_ffmpeg_{os.getpid()}.zip"
             try:
                 _push_status("downloading", 0.0, "Connecting to ffmpeg builds...")
@@ -803,7 +847,20 @@ class MediaDropController:
                 else:
                     handlers.append(urllib.request.ProxyHandler({}))
                 opener = urllib.request.build_opener(*handlers)
+
+                # Fetch official SHA256 checksum before downloading so we verify integrity prior to extraction
+                expected_sha = ""
+                try:
+                    sha_req = urllib.request.Request(sha_url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
+                    with opener.open(sha_req, timeout=15) as sha_resp:
+                        raw_sha = sha_resp.read().decode("utf-8", errors="ignore").strip().split()
+                        if raw_sha and len(raw_sha[0]) == 64:
+                            expected_sha = raw_sha[0].lower()
+                except Exception:
+                    expected_sha = ""
+
                 req = urllib.request.Request(zip_url, headers={"User-Agent": f"MediaDrop/{APP_VERSION}"})
+                hasher = hashlib.sha256()
 
                 with opener.open(req, timeout=30) as resp:
                     total = int(resp.headers.get("Content-Length") or 0)
@@ -817,6 +874,7 @@ class MediaDropController:
                             if not chunk:
                                 break
                             out_f.write(chunk)
+                            hasher.update(chunk)
                             done += len(chunk)
                             now = time.monotonic()
                             if now - last_emit >= 0.15 or (total > 0 and done >= total):
@@ -829,7 +887,13 @@ class MediaDropController:
                                 )
                                 _push_status("downloading", pct, detail)
 
-                _push_status("extracting", 100.0, "Extracting ffmpeg.exe...")
+                if not expected_sha:
+                    raise RuntimeError("Could not fetch official SHA256 checksum to verify FFmpeg download.")
+                actual_sha = hasher.hexdigest().lower()
+                if actual_sha != expected_sha:
+                    raise RuntimeError("SHA256 verification failed — downloaded FFmpeg archive may be corrupted.")
+
+                _push_status("extracting", 100.0, "Verified SHA256 • Extracting ffmpeg.exe...")
                 bin_dir = APP_DIR / "bin"
                 bin_dir.mkdir(parents=True, exist_ok=True)
                 extracted_ffmpeg = False
@@ -1125,7 +1189,8 @@ class MediaDropController:
             if delete_disk_file and item.output_path:
                 try:
                     if os.path.isfile(item.output_path):
-                        os.remove(item.output_path)
+                        if not send_to_recycle_bin(item.output_path):
+                            os.remove(item.output_path)
                     part_file = item.output_path + ".part"
                     if os.path.isfile(part_file):
                         os.remove(part_file)
@@ -1178,6 +1243,7 @@ class MediaDropController:
         px = self._current_proxy()
         item.status = "downloading"
         item.error_message = ""
+        item.warning_note = ""
         item.status_detail = f"Connecting ({px.label})..." if px.active else "Connecting..."
         self._store.save()
         self._push_item_patch(item_id, include_engine=True)
@@ -1271,6 +1337,8 @@ class MediaDropController:
                         item.status_detail = str(data.get("status_detail") or "Finalizing file...")
                     elif ev == "skipped":
                         item.skipped_count = int(data.get("skipped_count") or item.skipped_count)
+                    elif ev == "warning":
+                        item.warning_note = str(data.get("message") or "")
 
                     now = time.monotonic()
                     if pause_event.is_set() or cancel_event.is_set():
@@ -1305,12 +1373,17 @@ class MediaDropController:
                         on_progress=on_progress,
                     )
 
+                if cancel_event.is_set():
+                    raise DownloadCancelled("Cancelled by user")
+                if pause_event.is_set():
+                    raise DownloadPaused("Paused by user")
+
                 item.status = "completed"
                 item.progress = 100.0
                 item.speed_bps = 0.0
                 item.eta = None
                 item.force_overwrite = False
-                item.status_detail = "Completed"
+                item.status_detail = item.warning_note or "Completed"
                 if final_path:
                     item.output_path = final_path
                     if os.path.isfile(final_path):
@@ -1365,8 +1438,21 @@ class MediaDropController:
 
     def _friendly_error(self, raw: str) -> str:
         low = raw.lower()
-        if any(tok in low for tok in ("sign in", "login", "age", "not a bot", "failed to extract any player response")):
+        if any(
+            tok in low
+            for tok in (
+                "sign in",
+                "sign-in",
+                "login",
+                "age-restricted",
+                "confirm your age",
+                "not a bot",
+                "failed to extract any player response",
+            )
+        ):
             return "Needs YouTube sign-in — click ⚙ → Sign in to YouTube"
+        if "requested format is not available" in low:
+            return "Selected quality or audio track is unavailable — try Auto"
         if "private video" in low:
             return "Private video (no access)"
         if "drm" in low:

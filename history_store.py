@@ -56,6 +56,7 @@ class DownloadItem:
     skipped_count: int = 0
     output_path: str = ""
     error_message: str = ""
+    warning_note: str = ""
     status_detail: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
     created_at: float = field(default_factory=time.time)
@@ -98,6 +99,15 @@ class HistoryStore:
                                     item.status_detail = "Paused — ready to resume"
                             self._items.append(item)
             except Exception:
+                # Preserve corrupted history.json as a timestamped backup before resetting
+                try:
+                    if self.path.exists() and self.path.stat().st_size > 0:
+                        backup = self.path.with_name(f"{self.path.name}.corrupt.{int(time.time())}.bak")
+                        import shutil
+
+                        shutil.copy2(self.path, backup)
+                except Exception:
+                    pass
                 self._items = []
             return list(self._items)
 

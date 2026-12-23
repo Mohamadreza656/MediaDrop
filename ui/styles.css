@@ -177,6 +177,18 @@ html, body {
   box-shadow: 0 1px 3px rgba(217, 119, 6, 0.22);
 }
 
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+  padding: 0 14px;
+}
+
+.btn-danger:hover {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
 .btn-ghost {
   border-color: transparent;
   background: transparent;
@@ -778,6 +790,7 @@ html, body {
 }
 
 .status-badge.done { color: var(--success); }
+.status-badge.warn { color: var(--accent); }
 .status-badge.err { color: var(--danger); }
 .status-badge svg { width: 15px; height: 15px; }
 

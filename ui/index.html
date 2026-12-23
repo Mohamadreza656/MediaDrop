@@ -610,6 +610,27 @@
     </div>
   </div>
 
+  <!-- Confirm Delete Modal (Safe Recycle Bin confirmation) -->
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal" style="max-width:430px;">
+      <div class="modal-header">
+        <div class="modal-title" id="confirmTitle" data-i18n="confirm_delete_title">Move file to Recycle Bin?</div>
+        <button class="btn btn-icon btn-ghost" id="closeConfirmModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="confirmMessage" style="font-size:13px;line-height:1.5;color:var(--text);"></div>
+        <div class="attach-target-file" id="confirmFileName"></div>
+      </div>
+      <div class="modal-footer">
+        <span></span>
+        <div class="footer-right">
+          <button class="btn" id="cancelConfirmBtn" type="button" data-i18n="cancel">Cancel</button>
+          <button class="btn btn-danger" id="okConfirmBtn" type="button" data-i18n="confirm_delete_ok">Move to Recycle Bin</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Right-Click Context Menu -->
   <div class="ctx-menu" id="ctxMenu"></div>
 

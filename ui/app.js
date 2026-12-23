@@ -84,7 +84,10 @@
       ctx_resume: "▶  Resume / Retry",
       ctx_copy: "🔗  Copy source link",
       ctx_remove: "Remove from list",
-      ctx_delete: "Delete file from disk",
+      ctx_delete: "Move file to Recycle Bin...",
+      confirm_delete_title: "Move file to Recycle Bin?",
+      confirm_delete_body: "This removes the item from MediaDrop and moves the downloaded file to the Windows Recycle Bin.",
+      confirm_delete_ok: "Move to Recycle Bin",
       ctx_inp_paste: "📋  Paste",
       ctx_inp_copy: "📄  Copy",
       ctx_inp_cut: "✂️  Cut",
@@ -291,7 +294,10 @@
       ctx_resume: "▶  ادامه / تلاش مجدد",
       ctx_copy: "🔗  کپی لینک اصلی",
       ctx_remove: "حذف از لیست",
-      ctx_delete: "حذف فایل از سیستم",
+      ctx_delete: "انتقال فایل به سطل زباله...",
+      confirm_delete_title: "انتقال فایل به سطل زباله؟",
+      confirm_delete_body: "این مورد از لیست MediaDrop حذف شده و فایل دانلودشده به سطل زباله ویندوز (Recycle Bin) منتقل می‌شود.",
+      confirm_delete_ok: "انتقال به سطل زباله",
       ctx_inp_paste: "📋  پیست (چسباندن)",
       ctx_inp_copy: "📄  کپی",
       ctx_inp_cut: "✂️  برش (Cut)",
@@ -878,10 +884,15 @@
       const subParts = [];
       if (it.total_bytes > 0) subParts.push(formatBytes(it.total_bytes));
       if (it.skipped_count > 0) subParts.push(`${it.skipped_count} skipped`);
-      subParts.push(t("dbl_open"));
+      if (it.warning_note) {
+        subParts.push(`⚠️ ${it.warning_note}`);
+      } else {
+        subParts.push(t("dbl_open"));
+      }
+      const badgeCls = it.warning_note ? "status-badge warn" : "status-badge done";
       return `
-        <div class="status-badge done">${ICONS.check}<span>${escapeHtml(t("completed"))}</span></div>
-        <div class="status-meta">${escapeHtml(subParts.join("  •  "))}</div>
+        <div class="${badgeCls}">${ICONS.check}<span>${escapeHtml(t("completed"))}</span></div>
+        <div class="status-meta" title="${escapeHtml(subParts.join("  •  "))}">${escapeHtml(subParts.join("  •  "))}</div>
       `;
     }
     if (it.status === "failed") {
@@ -1213,7 +1224,7 @@
       entries.push({
         label: t("ctx_delete"),
         danger: true,
-        action: () => api().remove_item(item.id, true),
+        action: () => openDeleteConfirm(item),
       });
     }
 
@@ -1348,6 +1359,23 @@
     const posY = Math.min(y, window.innerHeight - rect.height - 8);
     menu.style.left = `${Math.max(8, posX)}px`;
     menu.style.top = `${Math.max(8, posY)}px`;
+  }
+
+  let pendingDeleteItemId = null;
+
+  function openDeleteConfirm(item) {
+    if (!item) return;
+    pendingDeleteItemId = item.id;
+    $("confirmTitle").textContent = t("confirm_delete_title");
+    $("confirmMessage").textContent = t("confirm_delete_body");
+    $("confirmFileName").textContent = item.output_path || item.title || "";
+    $("okConfirmBtn").textContent = t("confirm_delete_ok");
+    $("confirmModal").classList.add("open");
+  }
+
+  function closeDeleteConfirm() {
+    pendingDeleteItemId = null;
+    $("confirmModal").classList.remove("open");
   }
 
   /* ---------------- Smart Duplicate Banner & Playlist Picker ---------------- */
@@ -2280,8 +2308,18 @@
     $("inlineSigninBtn").style.display = "none";
     $("switchPlaylistModeBtn").style.display = "none";
     if (!isSameUrl) {
+      state.fetchedInfo = null;
+      state.duplicateInfo = null;
+      state.playlistEntries = [];
+      state.selectedIndices.clear();
+      state.availableAudioTracks = [];
+      state.availableQualities = [];
+      state.qualitySizes = {};
       state.previewThumbData = "";
       state.previewThumbPath = "";
+      populateAudioTrackOptions("auto");
+      populateQualityOptions();
+      renderDuplicateAndPlaylistUI();
       setPreviewCardVisible(false);
     }
 
@@ -2360,14 +2398,15 @@
     }
     if (!api()) return;
 
-    const isPl = !!(state.fetchedInfo && state.fetchedInfo.is_playlist);
+    const matchedInfo = (state.fetchedInfo && state.fetchedInfo.url === url) ? state.fetchedInfo : null;
+    const isPl = !!(matchedInfo && matchedInfo.is_playlist);
     if (isPl && state.selectedIndices.size === 0) {
       errEl.textContent = "Please select at least 1 video from the playlist.";
       errEl.style.display = "block";
       return;
     }
 
-    const isSingleDuplicate = !isPl && !!(state.duplicateInfo && state.duplicateInfo.is_duplicate);
+    const isSingleDuplicate = !isPl && !!(matchedInfo && state.duplicateInfo && state.duplicateInfo.is_duplicate);
     let selectedIndicesPayload = null;
     if (isPl && state.selectedIndices.size < state.playlistEntries.length) {
       selectedIndicesPayload = Array.from(state.selectedIndices).sort((a, b) => a - b);
@@ -2464,8 +2503,8 @@
       clip_start: clipStartStr,
       clip_end: clipEndStr,
       embed_thumbnail: isSubsOnly ? false : $("chkThumb").checked,
-      fetched_info: state.fetchedInfo,
-      preview_thumb_path: state.previewThumbPath,
+      fetched_info: matchedInfo,
+      preview_thumb_path: matchedInfo ? state.previewThumbPath : "",
     };
 
     closeNewModal();
@@ -2940,6 +2979,10 @@
       state.wantPlaylist = null;
       clearTimeout(debounceTimer);
       const val = $("urlInput").value.trim();
+      if (state.fetchedInfo && state.fetchedInfo.url !== val) {
+        state.fetchSeq++;
+        resetPreviewState();
+      }
       syncNewModalExpansion();
       if (isValidLink(val)) {
         debounceTimer = setTimeout(triggerPreviewFetch, 300);
@@ -2955,6 +2998,10 @@
       clearTimeout(debounceTimer);
       setTimeout(() => {
         const val = $("urlInput").value.trim();
+        if (state.fetchedInfo && state.fetchedInfo.url !== val) {
+          state.fetchSeq++;
+          resetPreviewState();
+        }
         syncNewModalExpansion();
         if (isValidLink(val)) {
           triggerPreviewFetch();
@@ -3175,12 +3222,23 @@
       st.textContent = res ? res.message : "Update finished";
     };
 
+    // Confirm Delete Modal
+    $("closeConfirmModal").onclick = closeDeleteConfirm;
+    $("cancelConfirmBtn").onclick = closeDeleteConfirm;
+    $("confirmModal").onclick = (e) => { if (e.target === $("confirmModal")) closeDeleteConfirm(); };
+    $("okConfirmBtn").onclick = () => {
+      const targetId = pendingDeleteItemId;
+      closeDeleteConfirm();
+      if (targetId && api()) api().remove_item(targetId, true);
+    };
+
     // Global Keyboard Shortcuts & Drag-Drop
     document.addEventListener("keydown", async (e) => {
       if (e.key === "Escape") {
         closeNewModal();
         closeSettingsModal();
         closeAttachSubModal();
+        closeDeleteConfirm();
         $("filterMenu").classList.remove("open");
         $("filterBtn").classList.remove("menu-open");
         $("ctxMenu").classList.remove("open");
