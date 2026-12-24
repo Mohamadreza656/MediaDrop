@@ -186,6 +186,8 @@
       hint_sub_soft: "Soft-sub embeds subtitles inside the video in <1s (lossless, toggleable in PotPlayer/VLC).",
       hint_sub_hard: "Hard-sub burns 1 subtitle permanently onto video frames (re-encodes video; Persian RTL & CP1256 supported).",
       hint_sub_srt: "Saves separate .srt subtitle file(s) right next to the downloaded video.",
+      file_name_opt: "File name (optional)",
+      file_name_ph: "Leave blank to use original title",
       save_to_folder: "Save to folder",
       cancel: "Cancel",
       start_download: "Start download",
@@ -420,6 +422,8 @@
       hint_sub_soft: "زیرنویس نرم زیر ۱ ثانیه داخل ویدیو قرار می‌گیرد (بدون افت کیفیت، قابل خاموش/روشن در پلیر).",
       hint_sub_hard: "زیرنویس دائم روی تصویر حک می‌شود (پشتیبانی کامل از فارسی راست‌به‌چپ و انکدینگ CP1256).",
       hint_sub_srt: "فایل زیرنویس .srt جداگانه کنار فایل ویدیو ذخیره می‌شود.",
+      file_name_opt: "نام فایل (اختیاری)",
+      file_name_ph: "خالی بگذارید تا از عنوان اصلی استفاده شود",
       save_to_folder: "پوشه ذخیره‌سازی",
       cancel: "انصراف",
       start_download: "شروع دانلود",
@@ -1544,6 +1548,8 @@
     $("chkClipWrap").style.display = (!isPl && !isSubsOnly) ? "inline-flex" : "none";
     renderClipPanel();
     $("newChecksCard").style.display = (isSubsOnly && !isPl) ? "none" : "flex";
+    const cnRow = $("customNameRow");
+    if (cnRow) cnRow.style.display = isPl ? "none" : "block";
 
     // Switch between Single Video <-> Full Playlist when URL has &list=
     const switchBtn = $("switchPlaylistModeBtn");
@@ -2054,6 +2060,8 @@
     const isPl = !!(state.fetchedInfo && state.fetchedInfo.is_playlist);
     $("chkClipWrap").style.display = (!isPl && !isSubsOnly) ? "inline-flex" : "none";
     $("newChecksCard").style.display = (isSubsOnly && !isPl) ? "none" : "flex";
+    const cnRow = $("customNameRow");
+    if (cnRow) cnRow.style.display = isPl ? "none" : "block";
 
     if (isVideo) {
       $("chkSubs").disabled = false;
@@ -2275,6 +2283,13 @@
     updateSizeIndicators();
 
     $("plSearchInput").value = "";
+    const cnInput = $("customNameInput");
+    if (cnInput) {
+      cnInput.value = "";
+      cnInput.placeholder = t("file_name_ph");
+    }
+    const cnRow = $("customNameRow");
+    if (cnRow) cnRow.style.display = "block";
     $("plRangeInput").value = "";
     $("newSubSearchInput").value = "";
     $("previewThumb").classList.remove("loading");
@@ -2428,6 +2443,8 @@
     } else {
       state.playlistEntries = [];
       state.selectedIndices.clear();
+      const cnInput = $("customNameInput");
+      if (cnInput) cnInput.placeholder = res.info.title || t("file_name_ph");
       if (res.info.duration) parts.push(formatDuration(res.info.duration));
       const availQuals = Array.isArray(res.info.available_qualities) ? res.info.available_qualities : [];
       state.availableQualities = availQuals;
@@ -2483,6 +2500,8 @@
       state.duplicateInfo = null;
       state.playlistEntries = [];
       state.selectedIndices.clear();
+      const cnInput = $("customNameInput");
+      if (cnInput) cnInput.placeholder = t("file_name_ph");
       state.availableAudioTracks = [];
       state.availableQualities = [];
       state.qualitySizes = {};
@@ -2681,6 +2700,7 @@
       quality: isSubsOnly ? subLangsStr : $("qualitySelect").value,
       audio_track: selectedAudioTrack,
       audio_track_label: selectedAudioLabel,
+      custom_filename: isPl ? "" : (($("customNameInput") && $("customNameInput").value.trim()) || ""),
       save_dir: $("saveDirInput").value.trim(),
       is_playlist: isPl,
       selected_indices: selectedIndicesPayload,

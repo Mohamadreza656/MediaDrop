@@ -42,6 +42,7 @@ from downloader import (
     format_bytes,
     get_ytdlp_version,
     next_noncolliding_path,
+    sanitize_custom_filename,
     update_ytdlp,
 )
 from history_store import DownloadItem, HistoryStore
@@ -1215,7 +1216,9 @@ class MediaDropController:
         qual = str(payload.get("quality") or default_qual)
         save_dir = str(payload.get("save_dir") or "").strip() or self._settings.download_dir
         is_playlist = bool(payload.get("is_playlist"))
-        force_overwrite = bool(payload.get("force_overwrite", False))
+        raw_custom_name = str(payload.get("custom_filename") or "").strip() if not is_playlist else ""
+        custom_filename = sanitize_custom_filename(raw_custom_name, target_ext=fmt)
+        force_overwrite = True if custom_filename else bool(payload.get("force_overwrite", False))
         skip_existing = False if force_overwrite else bool(payload.get("skip_existing", True))
 
         # Handle selected playlist video indices
@@ -1288,7 +1291,8 @@ class MediaDropController:
 
         item = DownloadItem(
             url=url,
-            title=str(fetched.get("title") or url),
+            title=custom_filename or str(fetched.get("title") or url),
+            custom_filename=custom_filename,
             video_id=str(fetched.get("id") or extract_youtube_video_id(url)),
             extractor=str(fetched.get("extractor") or ""),
             channel=str(fetched.get("channel") or ""),
@@ -1572,6 +1576,7 @@ class MediaDropController:
                     turbo_connections=self._settings.turbo_connections,
                     force_ipv4=self._settings.force_ipv4,
                     proxy=live_px,
+                    custom_filename=item.custom_filename,
                 )
 
                 def on_progress(data: dict[str, Any]) -> None:
@@ -1590,7 +1595,7 @@ class MediaDropController:
                             item.output_paths.append(fp)
                         return
                     if ev == "meta":
-                        if data.get("title") and (item.title == item.url or item.title == "Fetching info..."):
+                        if data.get("title") and not item.custom_filename and (item.title == item.url or item.title == "Fetching info..."):
                             item.title = str(data["title"])
                         if data.get("channel") and not item.channel:
                             item.channel = str(data["channel"])
@@ -1661,6 +1666,7 @@ class MediaDropController:
                         pause_event=pause_event,
                         cancel_event=cancel_event,
                         on_progress=on_progress,
+                        custom_filename=item.custom_filename,
                     )
                 else:
                     final_path = download_media(

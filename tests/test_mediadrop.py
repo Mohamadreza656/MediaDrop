@@ -1080,7 +1080,7 @@ class TestMediaDropCore(unittest.TestCase):
                     {"format_id": "140", "url": "https://example.com/a.m4a", "protocol": "https", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "filesize": 500},
                 ],
             }
-            cache_key = (url.strip(), "video", "mp4", "720p", "", str(td_path))
+            cache_key = (url.strip(), "video", "mp4", "720p", "", str(td_path), "")
             with downloader._CACHE_LOCK:
                 downloader._TURBO_STREAM_CACHE[cache_key] = {
                     "info": fake_info,
@@ -1185,6 +1185,48 @@ class TestMediaDropCore(unittest.TestCase):
             self.assertEqual(res_path.read_bytes(), b"NEW-DOWNLOAD")
             self.assertTrue(orig_path.exists())
             self.assertEqual(orig_path.read_bytes(), b"ORIGINAL-FILE")
+
+    def test_custom_filename_sanitization_escaping_and_outtmpl(self) -> None:
+        # Extension stripping, Windows illegal chars, reserved names, Persian text
+        self.assertEqual(downloader.sanitize_custom_filename("My Lecture.mp4", "mp4"), "My Lecture")
+        self.assertEqual(downloader.sanitize_custom_filename("Audio Track.MP3", "mp3"), "Audio Track")
+        self.assertEqual(downloader.sanitize_custom_filename("Sub File.srt", "srt"), "Sub File")
+        self.assertEqual(downloader.sanitize_custom_filename("CON"), "_CON")
+        self.assertEqual(downloader.sanitize_custom_filename("درس اول فیزیک"), "درس اول فیزیک")
+        cleaned = downloader.sanitize_custom_filename("Lesson 1: Intro?")
+        self.assertNotIn(":", cleaned)
+        self.assertNotIn("?", cleaned)
+
+        with tempfile.TemporaryDirectory() as td:
+            # Literal '%' must be escaped as '%%' in yt-dlp outtmpl
+            opts = downloader.build_ydl_options(
+                save_dir=td,
+                mode="video",
+                fmt="mp4",
+                quality="1080p",
+                custom_filename="100% Free: Lesson 1.mp4",
+            )
+            self.assertEqual(opts["_md_custom_filename"], "100% Free - Lesson 1")
+            self.assertTrue(opts["outtmpl"].endswith("100%% Free - Lesson 1.%(ext)s"))
+
+            # Playlist must ignore custom_filename and keep playlist template
+            pl_opts = downloader.build_ydl_options(
+                save_dir=td,
+                mode="video",
+                fmt="mp4",
+                quality="1080p",
+                is_playlist=True,
+                custom_filename="Should Be Ignored",
+            )
+            self.assertEqual(pl_opts["_md_custom_filename"], "")
+            self.assertIn("%(playlist_index)02d", pl_opts["outtmpl"])
+
+        # DownloadItem persistence round-trip & backward compatibility
+        item = DownloadItem(url="https://example.com/v", custom_filename="Custom Name")
+        restored = DownloadItem.from_dict(item.to_dict())
+        self.assertEqual(restored.custom_filename, "Custom Name")
+        legacy = DownloadItem.from_dict({"url": "https://example.com/old", "title": "Old"})
+        self.assertEqual(legacy.custom_filename, "")
 
 
 if __name__ == "__main__":

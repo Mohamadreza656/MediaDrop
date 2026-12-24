@@ -797,6 +797,27 @@ def sanitize_windows_title(title: str) -> str:
     return out
 
 
+_KNOWN_FILE_EXTENSIONS = {
+    ".mp4", ".mkv", ".webm", ".mp3", ".m4a", ".flac", ".wav", ".opus", ".srt", ".vtt", ".ass",
+}
+
+
+def sanitize_custom_filename(name: str, target_ext: str = "") -> str:
+    """Sanitize a user-entered filename stem, stripping accidental trailing media/subtitle extensions."""
+    raw = (name or "").strip()
+    if not raw:
+        return ""
+    norm_ext = f".{target_ext.strip().lower().lstrip('.')}" if (target_ext or "").strip() else ""
+    stem = raw
+    p = Path(raw)
+    suf = p.suffix.lower()
+    if suf and ((norm_ext and suf == norm_ext) or suf in _KNOWN_FILE_EXTENSIONS):
+        candidate = raw[: -len(suf)].strip()
+        if candidate:
+            stem = candidate
+    return sanitize_windows_title(stem)[:160].strip().rstrip(". ")
+
+
 def format_quality_tag(mode: str, fmt: str, quality: str) -> str:
     """Short deterministic quality tag for collision-free filenames & quality-aware duplicate detection."""
     m = (mode or "video").strip().lower()
@@ -1640,6 +1661,7 @@ def build_ydl_options(
     turbo_connections: int = 8,
     force_ipv4: bool = True,
     proxy: ResolvedProxy | None = None,
+    custom_filename: str = "",
 ) -> dict[str, Any]:
     """Construct resume-friendly, proxy-aware, collision-safe, high-speed yt-dlp options."""
     os.makedirs(save_dir, exist_ok=True)
@@ -1674,6 +1696,7 @@ def build_ydl_options(
 
     q_tag = format_quality_tag(mode, fmt, quality)
     audio_tag = format_audio_track_tag(audio_track) if (mode == "video" and not is_playlist) else ""
+    custom_stem = sanitize_custom_filename(custom_filename, target_ext=fmt) if not is_playlist else ""
 
     if is_playlist:
         q_part = f" [{q_tag}]" if q_tag else ""
@@ -1686,6 +1709,10 @@ def build_ydl_options(
         # Lock Resume onto the exact previously chosen non-colliding path (e.g. "Title [1080p] [id] (2).mp4")
         rp = Path(resume_target_path)
         outtmpl = os.path.join(str(rp.parent), f"{rp.stem}.%(ext)s")
+    elif custom_stem:
+        # Escape literal '%' so names like "100% Free Course" never break yt-dlp template interpolation
+        safe_tmpl_stem = custom_stem.replace("%", "%%")
+        outtmpl = os.path.join(save_dir, f"{safe_tmpl_stem}.%(ext)s")
     else:
         tags: list[str] = []
         if q_tag:
@@ -1725,6 +1752,7 @@ def build_ydl_options(
         # Private metadata carried for MediaDrop's Aria2TurboEngine & Subtitle Engine
         "_md_item_id": item_id,
         "_md_resume_target_path": resume_target_path if is_resuming else "",
+        "_md_custom_filename": custom_stem,
         "_md_save_dir": save_dir,
         "_md_mode": mode,
         "_md_fmt": fmt,
@@ -1958,7 +1986,8 @@ def _try_turbo_aria2_download(
     item_id = str(raw_opts.get("_md_item_id") or "")
     is_resuming = bool(raw_opts.get("_md_is_resuming", False))
     resume_target_path = str(raw_opts.get("_md_resume_target_path") or "")
-    cache_key = (url.strip(), mode, fmt, quality, audio_track, save_dir)
+    custom_stem = str(raw_opts.get("_md_custom_filename") or "")
+    cache_key = (url.strip(), mode, fmt, quality, audio_track, save_dir, custom_stem)
     used_cache = False
     with _CACHE_LOCK:
         cached = _TURBO_STREAM_CACHE.get(cache_key) if _allow_cache else None
@@ -2599,6 +2628,7 @@ def download_subtitles_only(
     pause_event: threading.Event | None = None,
     cancel_event: threading.Event | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    custom_filename: str = "",
 ) -> str:
     """Download ONLY subtitle files (.srt / .vtt / .ass) without downloading any video or audio."""
     import tempfile as _tf
@@ -2641,9 +2671,13 @@ def download_subtitles_only(
             raise ValueError("Could not read video info for subtitles.")
 
         title = str(cached_info.get("title") or cached_info.get("id") or "Subtitles")
-        vid_id_sub = sanitize_windows_title(str(cached_info.get("id") or ""))[:24]
-        base_stem = sanitize_windows_title(title)[:150] or "Subtitles"
-        clean_stem = f"{base_stem} [{vid_id_sub}]" if vid_id_sub else base_stem
+        custom_stem = sanitize_custom_filename(custom_filename, target_ext=out_fmt)
+        if custom_stem:
+            clean_stem = custom_stem
+        else:
+            vid_id_sub = sanitize_windows_title(str(cached_info.get("id") or ""))[:24]
+            base_stem = sanitize_windows_title(title)[:150] or "Subtitles"
+            clean_stem = f"{base_stem} [{vid_id_sub}]" if vid_id_sub else base_stem
         if on_progress:
             thumb = cached_info.get("thumbnail") or ""
             on_progress(

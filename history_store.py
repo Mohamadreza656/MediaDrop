@@ -20,6 +20,7 @@ HISTORY_PATH = APP_DIR / "history.json"
 class DownloadItem:
     url: str
     title: str = "Fetching info..."
+    custom_filename: str = ""
     video_id: str = ""
     extractor: str = ""
     channel: str = ""
