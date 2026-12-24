@@ -1,41 +1,130 @@
+<div align="center">
+
+<img src="assets/mediadrop.png" alt="MediaDrop Logo" width="88" height="88" />
+
 # MediaDrop
 
-A fast, lightweight Windows desktop media downloader built with **Python**, **Edge WebView2 (`pywebview`)**, **yt-dlp**, **Aria2c Turbo**, and **FFmpeg** — supporting YouTube & 1,000+ websites with a clean 60fps Light/Dark interface in **English** and **Persian (فارسی)**.
+**A simple, fast video, music & subtitle downloader for Windows.**  
+Download from YouTube, Instagram, and 1,000+ websites — no ads, no clutter.
 
-## Download (Windows 10 / 11 — 64-bit)
+<p>
+  <a href="https://github.com/Mohamadreza656/MediaDrop/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Mohamadreza656/MediaDrop?style=flat-square&color=D97706&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/Mohamadreza656/MediaDrop/releases">
+    <img src="https://img.shields.io/github/downloads/Mohamadreza656/MediaDrop/total?style=flat-square&color=16A34A&label=Downloads" alt="Downloads" />
+  </a>
+  <a href="https://github.com/Mohamadreza656/MediaDrop/actions/workflows/tests.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Mohamadreza656/MediaDrop/tests.yml?style=flat-square&label=Tests" alt="Tests" />
+  </a>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows" alt="Windows 10/11" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/Mohamadreza656/MediaDrop?style=flat-square&color=475569" alt="MIT License" />
+  </a>
+</p>
 
-Download the standalone single-file **`MediaDrop.exe`** directly from the [Latest Release](https://github.com/Mohamadreza656/MediaDrop/releases/latest) — no Python installation required.
+<p>
+  <a href="#-download">Download</a> •
+  <a href="#-what-it-does">Features</a> •
+  <a href="#-screenshots">Screenshots</a> •
+  <a href="#-faq">FAQ</a> •
+  <a href="#-technical-details--build-from-source">Developers</a> •
+  <a href="README.fa.md"><strong>🇮🇷 فارسی</strong></a>
+</p>
 
-* **Windows SmartScreen:** Since `MediaDrop.exe` is not code-signed yet, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**.
-* **Automatic Prerequisites:**
-  * `Aria2c` and `yt-dlp` are bundled inside `MediaDrop.exe`.
-  * If **FFmpeg** is not installed on your PC, MediaDrop shows a one-click **Install FFmpeg (Auto)** banner (verified via official SHA-256 checksum).
-  * For full YouTube format extraction when Node.js is not installed, **Settings → Engines & updates** includes a one-click **Install Deno (JS)** button (verified via official SHA-256 checksum).
-  * On older Windows 10 systems missing **Edge WebView2 Runtime**, MediaDrop prompts to download and install it automatically.
-* **Portable Mode:** By default, `MediaDrop.exe` stores its settings and history cleanly in `%LOCALAPPDATA%\MediaDrop`. To keep data next to the `.exe` instead, place an empty `portable.txt` file in the same folder.
+<br />
 
-## Key Features
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/home-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/home-light.png" />
+  <img src="assets/screenshots/home-dark.png" alt="MediaDrop Screenshot" width="880" />
+</picture>
 
-- ⚡ **Turbo Dual-Stream Engine** — downloads video and audio concurrently with `aria2c` and merges losslessly via FFmpeg in <1s
-- ⏸️ **Reliable Pause & Resume** — resumes exact progress even after closing the app or restarting Windows
-- 🔊 **Audio Track Picker (Seal-style)** — choose multi-language dubbed tracks (e.g., Original / Persian / English) or specific codecs & bitrates (M4A, OPUS, Dolby 5.1)
-- 💬 **Subtitle Studio** — Soft-sub (<1s embed), Hard-sub (with Persian RTL & Windows-1256 support), separate `.srt`, Subtitles-only mode, and right-click subtitle attachment
-- ✂️ **Trim / Clip** — download only a specific `MM:SS` or `HH:MM:SS` time range
-- 📋 **Interactive Playlist Picker** — filter, Shift+Click range selection, skip already downloaded, and live total size estimates
-- 📊 **Windows Taskbar Progress Bar** — live green/yellow progress directly on the Windows taskbar icon
-- 🌐 **Auto Proxy & VPN Support** — works seamlessly with Windows System Proxy (`v2rayN`), system VPNs (Windscribe, etc.), custom HTTP/SOCKS5 proxies, or direct connections
-- 🔐 **Optional YouTube Sign-In** — fixes YouTube VPN verification checks; cookies stay strictly local on your PC
-- 💾 **Disk Space Warning & Safe Delete** — warns before low-space downloads and moves deleted files safely to the Windows Recycle Bin
-- 🎨 **English & Persian (RTL) UI** — smooth Dark Mode (with native Windows dark titlebar) and bundled Vazirmatn font
+</div>
 
-## Run from Source
+---
 
-### Requirements
-- **Windows 10 / 11** (64-bit)
-- **Python 3.11+**
-- **FFmpeg** in `PATH` or `bin/ffmpeg.exe` (or install in-app via the 1-click button)
-- *(Optional)* **Deno** or **Node.js** in `PATH` or `bin/deno.exe` for YouTube JS runtime (installable in 1 click inside **Settings → Engines & updates**) & **Aria2c** in `bin/aria2c.exe`
+## 📦 Download
 
+1. Go to the **[Latest Release](https://github.com/Mohamadreza656/MediaDrop/releases/latest)** and download **`MediaDrop.exe`**.
+2. Double-click to open — nothing to install.
+
+> [!NOTE]
+> If Windows shows *"Windows protected your PC"*, click **More info → Run anyway** (this happens on free open-source apps that aren't paid-signed yet).  
+> If **FFmpeg** isn't on your PC, MediaDrop will offer a **1-click install button** inside the app.
+
+---
+
+## ✨ What It Does
+
+- **Fast downloads** — downloads video and audio together at full speed.
+- **Pause & resume anytime** — even if you close the app or restart your PC.
+- **Any quality you want** — from 360p up to 4K, Shorts, or audio-only (MP3, M4A, FLAC, etc.).
+- **Choose audio language** — pick original audio or dubbed tracks on multi-language videos.
+- **Subtitles made easy** — save as `.srt`, attach softly (turn on/off in your player), burn permanently onto the video (with full Persian/RTL support), or download subtitles only.
+- **Cut a clip** — download just a specific part of a video (e.g. `01:20` to `03:45`).
+- **Playlists** — pick which videos you want, skip ones you already have, and see total size before downloading.
+- **Works with your VPN** — automatically detects your active VPN or proxy (like `v2rayN` or Windscribe).
+- **Light & Dark mode, English & Persian** — clean interface with taskbar progress and safe Recycle Bin delete.
+
+---
+
+## 🖼️ Screenshots
+
+| Download Options (Quality, Audio & Subtitles) | Persian RTL & Dark Mode |
+| :---: | :---: |
+| ![New Download](assets/screenshots/new-download.png) | ![Persian Dark Mode](assets/screenshots/persian-dark.png) |
+
+| Light Mode | Dark Mode |
+| :---: | :---: |
+| ![Light Mode](assets/screenshots/home-light.png) | ![Dark Mode](assets/screenshots/home-dark.png) |
+
+---
+
+## ⌨️ Shortcuts
+
+Work on both English and Persian keyboard layouts:
+
+- `Ctrl + N` — New download
+- `Ctrl + V` — Paste a link from anywhere
+- `Ctrl + F` — Search downloads
+- `Double-click` — Play / open finished file
+- `Right-click` — Attach subtitle, show in folder, or move to Recycle Bin
+
+---
+
+## ❓ FAQ
+
+<details>
+<summary><strong>YouTube asks me to sign in ("confirm you're not a bot") on VPN</strong></summary>
+<br />
+Open <strong>Settings (⚙) → Sign in to YouTube</strong> (or pick cookies from Firefox/Chrome). Your login stays strictly on your own PC.
+</details>
+
+<details>
+<summary><strong>Does it work with v2rayN, Windscribe, or custom proxies?</strong></summary>
+<br />
+Yes. Leave Proxy Mode on <strong>Auto</strong> and MediaDrop handles System Proxy, VPNs, and direct connections automatically. You can also set a custom HTTP/SOCKS5 proxy (with username/password) in Settings.
+</details>
+
+<details>
+<summary><strong>How do I use Portable Mode?</strong></summary>
+<br />
+Put an empty file named <code>portable.txt</code> next to <code>MediaDrop.exe</code> to store settings and history in the same folder instead of <code>%LOCALAPPDATA%\MediaDrop</code>.
+</details>
+
+---
+
+## 🛠️ Technical Details & Build from Source
+
+<details>
+<summary><strong>Architecture, Dependencies, Tests & PyInstaller Build</strong></summary>
+<br />
+
+- **Stack:** Python 3.11+, `pywebview` (Edge WebView2), `yt-dlp[default]`, `aria2c` (dual-stream JSON-RPC), `FFmpeg` (lossless remuxing, audio conversion, Soft/Hard RTL & CP1256 subtitles), `curl_cffi` (HTTP/SOCKS5 proxy-safe requests), and bundled `Vazirmatn` font.
+- **Integrity & Safety:** In-app 1-click installers for FFmpeg (`gyan.dev`) and Deno JS runtime verify official `SHA-256` checksums before extraction; atomic `config.json` / `history.json` writes; Win32 single-instance mutex; `ITaskbarList3` taskbar progress; network-safe Recycle Bin deletion.
+
+### Run from source (Windows 10/11 64-bit)
 ```powershell
 git clone https://github.com/Mohamadreza656/MediaDrop.git
 cd MediaDrop
@@ -47,19 +136,23 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Or double-click `Start App.bat` after installing dependencies.
-
-### Build Single-File `.exe`
-
-*(Optional for Turbo mode)* Place `aria2c.exe` inside `bin/aria2c.exe` before building so it is bundled into the executable. The spec also builds cleanly without it (falling back to multi-connection `yt-dlp`).
-
+### Run tests
 ```powershell
-pip install pyinstaller
-pyinstaller --noconfirm MediaDrop.spec
+python -m unittest discover -s tests -v
 ```
 
-The standalone executable is generated at `dist/MediaDrop.exe`.
+### Build standalone `.exe`
+*(Optional)* Place `aria2c.exe` in `bin/aria2c.exe` to bundle Turbo mode (builds cleanly without it as well):
+```powershell
+pip install pyinstaller
+pyinstaller --clean --noconfirm MediaDrop.spec
+```
+Output: `dist/MediaDrop.exe`.
 
-## License
+</details>
 
-MIT License — see [LICENSE](LICENSE). Third-party open-source attributions (`Vazirmatn`, `aria2`, `FFmpeg`, `Deno`, `yt-dlp`, `pywebview`) are listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+---
+
+## 📄 License
+
+MIT License — see [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

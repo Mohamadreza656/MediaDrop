@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify Python & Spec syntax
+        run: |
+          python -m py_compile app.py downloader.py proxy_helper.py history_store.py settings.py subtitle_helper.py taskbar_progress.py youtube_auth.py tests/test_mediadrop.py
+          python -c "import ast; ast.parse(open('MediaDrop.spec', encoding='utf-8').read())"
+
+      - name: Verify Frontend JS syntax
+        run: node --check ui/app.js
+
+      - name: Run unit tests
+        run: python -W error::ResourceWarning -m unittest discover -s tests -v
