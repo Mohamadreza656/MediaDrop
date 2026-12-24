@@ -787,6 +787,405 @@ class TestMediaDropCore(unittest.TestCase):
             self.assertFalse(part_file.exists())
             self.assertFalse(ytdl_file.exists())
 
+    def _run_mocked_turbo_case(
+        self,
+        td_path: Path,
+        *,
+        tell_status: str,
+        error_message: str = "",
+        part_bytes: bytes = b"partial-data",
+        create_aria2_ctrl: bool = True,
+        ffmpeg_rc: int = 0,
+        ffmpeg_stderr: str = "",
+        write_partial_muxed: bool = False,
+    ) -> tuple[Any, list[Path], list[Path]]:
+        """Helper to exercise _try_turbo_aria2_download without real network or aria2c."""
+        created_parts: list[Path] = []
+        created_muxed: list[Path] = []
+        opts = downloader.build_ydl_options(
+            save_dir=str(td_path),
+            mode="video",
+            fmt="mp4",
+            quality="720p",
+            turbo_mode=True,
+            item_id="t123456789",
+        )
+        fake_info = {
+            "id": "vid123",
+            "title": "Turbo Test Video",
+            "extractor_key": "youtube",
+            "duration": 30,
+            "requested_formats": [
+                {"format_id": "136", "url": "https://example.com/v.mp4", "protocol": "https", "ext": "mp4", "vcodec": "avc1", "acodec": "none", "filesize": 1000},
+                {"format_id": "140", "url": "https://example.com/a.m4a", "protocol": "https", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "filesize": 500},
+            ],
+        }
+
+        class FakeTurboYDL:
+            def __init__(self, _opts):
+                self.cookiejar = None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, _url, download=False, process=True):
+                return fake_info
+
+            def prepare_filename(self, _info):
+                return str(td_path / "Turbo Test Video [720p] [vid123].mp4")
+
+        class FakeProc:
+            def poll(self):
+                return 0
+
+            def wait(self, timeout=None):
+                return 0
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
+        gid_seq = {"n": 0}
+
+        def fake_rpc(_opener, _port, _secret, method, params=None):
+            if method == "aria2.getVersion":
+                return {"version": "1.37.0"}
+            if method == "aria2.addUri":
+                gid_seq["n"] += 1
+                uri_opts = params[1]
+                p = Path(uri_opts["dir"]) / uri_opts["out"]
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(part_bytes)
+                created_parts.append(p)
+                if create_aria2_ctrl:
+                    Path(str(p) + ".aria2").write_bytes(b"ctrl")
+                return f"gid-{gid_seq['n']}"
+            if method == "aria2.tellStatus":
+                return {
+                    "status": tell_status,
+                    "totalLength": "1000",
+                    "completedLength": str(len(part_bytes)),
+                    "downloadSpeed": "100",
+                    "errorCode": "2" if tell_status == "error" else "0",
+                    "errorMessage": error_message,
+                }
+            return "OK"
+
+        def fake_run(cmd, **_kwargs):
+            out_path = Path(cmd[-1])
+            created_muxed.append(out_path)
+            if write_partial_muxed:
+                out_path.write_bytes(b"broken-mux")
+            return subprocess.CompletedProcess(cmd, ffmpeg_rc, stdout="", stderr=ffmpeg_stderr)
+
+        with (
+            mock.patch.object(downloader, "find_aria2c", return_value="aria2c.exe"),
+            mock.patch.object(downloader, "find_ffmpeg", return_value="ffmpeg.exe"),
+            mock.patch.object(yt_dlp, "YoutubeDL", FakeTurboYDL),
+            mock.patch.object(downloader.subprocess, "Popen", return_value=FakeProc()),
+            mock.patch.object(downloader.subprocess, "run", side_effect=fake_run),
+            mock.patch.object(downloader, "_aria2_rpc_call", side_effect=fake_rpc),
+        ):
+            res = downloader._try_turbo_aria2_download(
+                "https://www.youtube.com/watch?v=vid123",
+                opts,
+                threading.Event(),
+                threading.Event(),
+                lambda _d: None,
+                _allow_cache=False,
+            )
+            return res, created_parts, created_muxed
+
+    def test_turbo_network_error_preserves_partial_files_and_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            opts = downloader.build_ydl_options(
+                save_dir=str(td_path), mode="video", fmt="mp4", quality="720p", turbo_mode=True, item_id="t123456789"
+            )
+            parts_dir = td_path / ".mediadrop_parts"
+            with self.assertRaises(RuntimeError):
+                self._run_mocked_turbo_case(
+                    td_path,
+                    tell_status="error",
+                    error_message="Timeout",
+                    part_bytes=b"x" * 2048,
+                    create_aria2_ctrl=True,
+                )
+            self.assertTrue(parts_dir.is_dir())
+            part_files = list(parts_dir.glob("*.part"))
+            ctrl_files = list(parts_dir.glob("*.aria2"))
+            self.assertGreaterEqual(len(part_files), 1)
+            self.assertGreaterEqual(len(ctrl_files), 1)
+            self.assertTrue(all(p.stat().st_size == 2048 for p in part_files))
+            self.assertIsNotNone(opts)
+
+    def test_turbo_zero_byte_error_falls_back_to_ytdlp(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            res, created_parts, _created_muxed = self._run_mocked_turbo_case(
+                td_path,
+                tell_status="error",
+                error_message="Blocked",
+                part_bytes=b"",
+                create_aria2_ctrl=True,
+            )
+            self.assertIsNone(res)
+            for p in created_parts:
+                self.assertFalse(p.exists())
+                self.assertFalse(Path(str(p) + ".aria2").exists())
+
+    def test_turbo_ffmpeg_merge_error_preserves_downloaded_parts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            parts_dir = td_path / ".mediadrop_parts"
+            with self.assertRaises(RuntimeError):
+                self._run_mocked_turbo_case(
+                    td_path,
+                    tell_status="complete",
+                    part_bytes=b"y" * 4096,
+                    create_aria2_ctrl=False,
+                    ffmpeg_rc=1,
+                    ffmpeg_stderr="No space left on device",
+                    write_partial_muxed=True,
+                )
+            part_files = list(parts_dir.glob("*.part"))
+            muxed_files = list(parts_dir.glob("*_muxed.*"))
+            self.assertEqual(len(part_files), 2)
+            self.assertTrue(all(p.stat().st_size == 4096 for p in part_files))
+            self.assertEqual(muxed_files, [])
+
+    def test_progress_patch_omits_thumb_data_while_thumb_update_includes_it(self) -> None:
+        import json as _json
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            thumb_file = td_path / "thumb.jpg"
+            thumb_file.write_bytes(b"\xff\xd8\xff\xe0dummyjpeg")
+
+            captured_js: list[str] = []
+
+            class DummyWindow:
+                def evaluate_js(self, code: str) -> None:
+                    captured_js.append(code)
+
+            ctrl = object.__new__(app_mod.MediaDropController)
+            ctrl._window = DummyWindow()
+            ctrl._settings = AppSettings(download_dir=str(td_path))
+            ctrl._store = HistoryStore(path=td_path / "history.json")
+            ctrl._ffmpeg_ok, ctrl._ffmpeg_ver = True, "test"
+            ctrl._aria2_ok, ctrl._aria2_ver = True, "test"
+            ctrl._js_ok, ctrl._js_ver = True, "test"
+            ctrl._ytdlp_ver = "test"
+            ctrl._queue_lock = threading.RLock()
+            ctrl._cache_lock = threading.Lock()
+            ctrl._thumb_cache = {}
+            ctrl._closing = False
+            ctrl._push_lock = threading.Lock()
+            ctrl._taskbar = mock.MagicMock()
+
+            item = DownloadItem(
+                url="https://example.com/v.mp4",
+                save_dir=str(td_path),
+                thumbnail_path=str(thumb_file),
+                status="downloading",
+            )
+            ctrl._store.add(item)
+
+            ctrl._push_item_patch(item.id)
+            self.assertEqual(len(captured_js), 1)
+            prefix = "window.__onItemPatch && window.__onItemPatch("
+            raw_json = captured_js[0].split(prefix, 1)[1].split(", null);", 1)[0]
+            patch_obj = _json.loads(raw_json)
+            self.assertNotIn("thumb_data", patch_obj)
+
+            ctrl._push_item_patch(item.id, include_thumb=True)
+            self.assertEqual(len(captured_js), 2)
+            raw_json2 = captured_js[1].split(prefix, 1)[1].split(", null);", 1)[0]
+            patch_obj2 = _json.loads(raw_json2)
+            self.assertIn("thumb_data", patch_obj2)
+            self.assertTrue(patch_obj2["thumb_data"].startswith("data:image/jpeg;base64,"))
+
+            snap = ctrl.get_initial_state()
+            self.assertEqual(len(snap["items"]), 1)
+            self.assertTrue(snap["items"][0]["thumb_data"].startswith("data:image/jpeg;base64,"))
+
+    def test_rotating_file_logger_writes_and_redacts_secrets(self) -> None:
+        import log_helper
+
+        with tempfile.TemporaryDirectory() as td:
+            log_file = Path(td) / "mediadrop.log"
+            try:
+                log_helper.setup_logging(log_path=log_file)
+                lg = log_helper.get_logger("test")
+                lg.warning("Proxy failed: socks5h://user:secretpass@127.0.0.1:10808")
+                lg.error("Header leaked Cookie: SID=abc123; SAPISID=xyz")
+                lg.info("URL https://example.com/v?signature=xyz987&token=tok555")
+                try:
+                    raise RuntimeError("proxy failed socks5h://bob:SECRET123@127.0.0.1:1080")
+                except Exception as exc:
+                    lg.error("Job failed: %s", exc, exc_info=True)
+            finally:
+                log_helper.shutdown_logging()
+
+            text = log_file.read_text(encoding="utf-8")
+            self.assertIn("Proxy failed:", text)
+            self.assertIn("***:***@", text)
+            self.assertNotIn("secretpass", text)
+            self.assertNotIn("SECRET123", text)
+            self.assertNotIn("SID=abc123", text)
+            self.assertNotIn("xyz987", text)
+            self.assertNotIn("tok555", text)
+            self.assertIn("Cookie: ***", text)
+            self.assertIn("Traceback", text)
+            self.assertIn("RuntimeError: proxy failed socks5h://***:***@127.0.0.1:1080", text)
+
+    def test_unconfigured_logger_does_not_emit_to_stderr(self) -> None:
+        import io
+        import log_helper
+
+        log_helper.shutdown_logging()
+        buf = io.StringIO()
+        with mock.patch("sys.stderr", buf):
+            log_helper.get_logger("youtube_auth").error("internal browser error")
+        self.assertEqual(buf.getvalue(), "")
+
+    def test_turbo_cached_retry_preserves_noncolliding_output_path(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            orig_path = td_path / "Turbo Test Video [720p] [vid123].mp4"
+            orig_path.write_bytes(b"ORIGINAL-FILE")
+
+            opts = downloader.build_ydl_options(
+                save_dir=str(td_path),
+                mode="video",
+                fmt="mp4",
+                quality="720p",
+                force_overwrite=True,
+                turbo_mode=True,
+                item_id="tcache1234",
+            )
+            url = "https://www.youtube.com/watch?v=vid123"
+            fake_info = {
+                "id": "vid123",
+                "title": "Turbo Test Video",
+                "extractor_key": "youtube",
+                "duration": 30,
+                "requested_formats": [
+                    {"format_id": "136", "url": "https://example.com/v.mp4", "protocol": "https", "ext": "mp4", "vcodec": "avc1", "acodec": "none", "filesize": 1000},
+                    {"format_id": "140", "url": "https://example.com/a.m4a", "protocol": "https", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "filesize": 500},
+                ],
+            }
+            cache_key = (url.strip(), "video", "mp4", "720p", "", str(td_path))
+            with downloader._CACHE_LOCK:
+                downloader._TURBO_STREAM_CACHE[cache_key] = {
+                    "info": fake_info,
+                    "vid_id": "vid123",
+                    "extractor": "youtube",
+                    "base_output": orig_path,
+                    "streams": list(fake_info["requested_formats"]),
+                    "cookiejar": None,
+                    "expire_ts": time.time() + 7200.0,
+                }
+
+            class FakeRetryYDL:
+                def __init__(self, _opts):
+                    self.cookiejar = None
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def extract_info(self, _url, download=False, process=True):
+                    return fake_info
+
+                def prepare_filename(self, _info):
+                    return str(orig_path)
+
+            class FakeProc:
+                def poll(self):
+                    return 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+                def terminate(self):
+                    pass
+
+                def kill(self):
+                    pass
+
+            state = {"add_n": 0, "status_n": 0}
+
+            def fake_rpc(_opener, _port, _secret, method, params=None):
+                if method == "aria2.getVersion":
+                    return {"version": "1.37.0"}
+                if method == "aria2.addUri":
+                    state["add_n"] += 1
+                    uri_opts = params[1]
+                    p = Path(uri_opts["dir"]) / uri_opts["out"]
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(b"partial-bytes")
+                    Path(str(p) + ".aria2").write_bytes(b"ctrl")
+                    return f"gid-{state['add_n']}"
+                if method == "aria2.tellStatus":
+                    state["status_n"] += 1
+                    if state["status_n"] == 1:
+                        return {
+                            "status": "error",
+                            "totalLength": "1000",
+                            "completedLength": "13",
+                            "downloadSpeed": "10",
+                            "errorCode": "22",
+                            "errorMessage": "HTTP 403",
+                        }
+                    return {
+                        "status": "complete",
+                        "totalLength": "1000",
+                        "completedLength": "1000",
+                        "downloadSpeed": "500",
+                        "errorCode": "0",
+                        "errorMessage": "",
+                    }
+                return "OK"
+
+            def fake_run(cmd, **_kwargs):
+                Path(cmd[-1]).write_bytes(b"NEW-DOWNLOAD")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            try:
+                with (
+                    mock.patch.object(downloader, "find_aria2c", return_value="aria2c.exe"),
+                    mock.patch.object(downloader, "find_ffmpeg", return_value="ffmpeg.exe"),
+                    mock.patch.object(yt_dlp, "YoutubeDL", FakeRetryYDL),
+                    mock.patch.object(downloader.subprocess, "Popen", return_value=FakeProc()),
+                    mock.patch.object(downloader.subprocess, "run", side_effect=fake_run),
+                    mock.patch.object(downloader, "_aria2_rpc_call", side_effect=fake_rpc),
+                ):
+                    res = downloader._try_turbo_aria2_download(
+                        url,
+                        opts,
+                        threading.Event(),
+                        threading.Event(),
+                        lambda _d: None,
+                        _allow_cache=True,
+                    )
+            finally:
+                downloader.clear_turbo_stream_cache()
+
+            self.assertIsNotNone(res)
+            res_path = Path(str(res))
+            self.assertEqual(res_path.name, "Turbo Test Video [720p] [vid123] (2).mp4")
+            self.assertEqual(res_path.read_bytes(), b"NEW-DOWNLOAD")
+            self.assertTrue(orig_path.exists())
+            self.assertEqual(orig_path.read_bytes(), b"ORIGINAL-FILE")
+
 
 if __name__ == "__main__":
     unittest.main()

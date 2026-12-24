@@ -14,6 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from log_helper import get_logger
+
+logger = get_logger("proxy")
+
 COMMON_LOCAL_PROXY_PORTS = (10808, 10809, 2080, 2081, 7890, 1080)
 
 

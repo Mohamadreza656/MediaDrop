@@ -17,7 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from log_helper import get_logger
 from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, WEBVIEW_PROFILE_DIR, YOUTUBE_COOKIES_PATH
+
+logger = get_logger("youtube_auth")
 
 YOUTUBE_SIGNIN_COMPLETE_URL = (
     "https://www.youtube.com/signin"
@@ -218,10 +221,13 @@ def launch_signin_process(refresh_only: bool = False) -> tuple[bool, str]:
             return False, "Sign-in window closed before saving a YouTube login."
         err = (proc.stderr or proc.stdout or "").strip()
         last_line = err.splitlines()[-1] if err else "Could not open sign-in window."
+        logger.warning("YouTube sign-in exited with code %s: %s", proc.returncode, last_line[:160])
         return False, last_line[:160]
     except subprocess.TimeoutExpired:
+        logger.warning("YouTube sign-in timed out")
         return False, "Sign-in timed out. Please try again."
     except Exception as exc:
+        logger.error("YouTube sign-in launch failed: %s", exc)
         return False, str(exc)
 
 
@@ -497,6 +503,7 @@ def _run_native_webview_signin(
                 wv.NavigationCompleted += on_nav_completed
                 wv.CoreWebView2.Navigate(start_url)
             except Exception as exc:
+                logger.error("YouTube sign-in browser init error: %s", exc)
                 set_status(f"Browser init error: {exc}", danger)
 
         wv.CoreWebView2InitializationCompleted += on_core_init_completed
@@ -505,6 +512,7 @@ def _run_native_webview_signin(
             try:
                 wv.EnsureCoreWebView2Async(None)
             except Exception as exc:
+                logger.error("YouTube sign-in WebView2 start error: %s", exc)
                 set_status(f"Could not start browser: {exc}", danger)
 
             if smoke_close_ms > 0:

@@ -11,6 +11,8 @@ config.json
 history.json
 *.json.tmp
 cookies.txt
+logs/
+*.log
 
 # Local bundled binaries & build artifacts
 bin/*.exe

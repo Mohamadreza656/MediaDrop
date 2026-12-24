@@ -235,6 +235,7 @@
       pref_sub_langs: "Preferred language codes",
       default_hard_size: "Default Hard-sub text size",
       engines_updates: "Engines & updates",
+      open_logs: "Open logs",
       check_updates: "Check for updates",
       checking_updates: "Checking...",
       download_update: "Download update",
@@ -468,6 +469,7 @@
       pref_sub_langs: "کد زبان‌های ترجیحی",
       default_hard_size: "اندازه فونت پیش‌فرض Hard-sub",
       engines_updates: "موتورها و آپدیت",
+      open_logs: "باز کردن لاگ‌ها",
       check_updates: "بررسی آپدیت برنامه",
       checking_updates: "در حال بررسی...",
       download_update: "دانلود نسخه جدید",
@@ -998,7 +1000,6 @@
     $("turboModeToggle").checked = turboOn;
     $("turboSwitchLabel").classList.toggle("turbo-on", turboOn);
 
-    $("slowModeToggle").checked = !!state.settings.slow_mode;
     $("unitMbs").classList.toggle("active", state.settings.speed_unit === "MB/s");
     $("unitMbps").classList.toggle("active", state.settings.speed_unit === "Mbps");
     syncSegmentedSlider($("unitMbs").parentElement, true);
@@ -2879,6 +2880,7 @@
     $("setTurboConns").value = String(state.settings.turbo_connections || 8);
     $("setForceIpv4").checked = state.settings.force_ipv4 !== false;
     $("setDownloadDir").value = state.settings.download_dir || "";
+    if ($("setSlowMode")) $("setSlowMode").checked = !!state.settings.slow_mode;
     $("setSlowLimit").value = String(Number(state.settings.slow_mode_mbs || 2.0).toFixed(1));
     $("setConcurrent").value = String(state.settings.max_concurrent || 2);
     $("setAutoResume").checked = !!state.settings.auto_resume_on_startup;
@@ -2918,6 +2920,7 @@
       turbo_connections: parseInt($("setTurboConns").value, 10) || 8,
       force_ipv4: $("setForceIpv4").checked,
       download_dir: $("setDownloadDir").value.trim(),
+      slow_mode: $("setSlowMode") ? $("setSlowMode").checked : false,
       slow_mode_mbs: parseFloat($("setSlowLimit").value) || 2.0,
       max_concurrent: parseInt($("setConcurrent").value, 10) || 2,
       auto_resume_on_startup: $("setAutoResume").checked,
@@ -3035,11 +3038,6 @@
       $("turboSwitchLabel").classList.toggle("turbo-on", on);
       if (api()) api().update_settings({ turbo_mode: on });
       toast(on ? t("turbo_on_toast") : t("turbo_off_toast"));
-    };
-    $("slowModeToggle").onchange = (e) => {
-      const on = e.target.checked;
-      if (state.settings) state.settings.slow_mode = on;
-      if (api()) api().update_settings({ slow_mode: on });
     };
     $("unitMbs").onclick = () => {
       if (state.settings) state.settings.speed_unit = "MB/s";
@@ -3388,6 +3386,9 @@
       refreshSettingsAuthAndProxyUI();
     };
 
+    $("openLogsBtn").onclick = () => {
+      if (api()) api().open_logs_folder();
+    };
     let latestReleaseUrl = "";
     $("checkAppUpdateBtn").onclick = async () => {
       if (!api()) return;
@@ -3417,6 +3418,13 @@
     $("openAppUpdateBtn").onclick = () => {
       if (latestReleaseUrl && api()) api().open_external_url(latestReleaseUrl);
     };
+    const creditBtn = $("githubCreditBtn");
+    if (creditBtn) {
+      creditBtn.onclick = () => {
+        const repo = (state.engine && state.engine.github_repo) || "Mohamadreza656/MediaDrop";
+        if (api()) api().open_external_url(`https://github.com/${repo}`);
+      };
+    }
 
     $("updateYtdlpBtn").onclick = async () => {
       if (!api()) return;
@@ -3631,6 +3639,9 @@
     const cleanItem = reconcilePendingItem(itemPayload);
     const idx = state.items.findIndex((x) => x.id === cleanItem.id);
     if (idx >= 0) {
+      if (!("thumb_data" in itemPayload) && state.items[idx].thumb_data) {
+        cleanItem.thumb_data = state.items[idx].thumb_data;
+      }
       state.items[idx] = cleanItem;
       const rowEl = state.rowEls.get(cleanItem.id);
       if (

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from proxy_helper import ResolvedProxy, http_get_bytes, resolve_proxy
+from log_helper import get_logger
 from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, THUMBS_DIR, YOUTUBE_COOKIES_PATH
 from subtitle_helper import (
     SubtitleCancelled,
@@ -27,6 +28,8 @@ from subtitle_helper import (
     embed_soft_subtitles,
     extract_available_subtitles,
 )
+
+logger = get_logger("downloader")
 
 VIDEO_FORMATS = ["mp4", "mkv", "webm"]
 VIDEO_QUALITIES = ["Best", "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p"]
@@ -1478,9 +1481,9 @@ def fetch_info(
         jar = getattr(ydl, "cookiejar", None)
 
     if not info:
-        if collected_errors:
-            raise ValueError(collected_errors[-1])
-        raise ValueError("Could not read media info from this link.")
+        err_msg = collected_errors[-1] if collected_errors else "Could not read media info from this link."
+        logger.warning("Preview fetch_info returned empty for %s: %s", url, err_msg)
+        raise ValueError(err_msg)
 
     is_playlist = info.get("_type") == "playlist" or "entries" in info
     if not is_playlist:
@@ -1870,6 +1873,16 @@ def _cleanup_part_files(paths: list[Path]) -> None:
                 pass
 
 
+def _has_partial_data(paths: list[Path]) -> bool:
+    for p in paths:
+        try:
+            if p.is_file() and p.stat().st_size > 0:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 # In-memory cache of resolved direct stream URLs (YouTube URLs stay valid ~6h via `expire=`) for instant <0.2s Resume!
 _TURBO_STREAM_CACHE: dict[tuple[str, str, str, str, str, str], dict[str, Any]] = {}
 
@@ -2097,6 +2110,7 @@ def _try_turbo_aria2_download(
     part_paths: list[Path] = []
     gids: list[str] = []
     streams_downloaded = False
+    temp_final: Path | None = None
 
     try:
         # Wait for local RPC server readiness (~20-60ms)
@@ -2213,21 +2227,34 @@ def _try_turbo_aria2_download(
                 sum_speed += spd_b
 
                 if status_str == "error":
+                    # Flush .aria2 control files cleanly before stopping aria2c
+                    try:
+                        _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.forcePauseAll")
+                        _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.shutdown")
+                    except Exception:
+                        pass
+                    try:
+                        proc.wait(timeout=1.0)
+                    except Exception:
+                        proc.terminate()
                     # If cached URL expired/403'd (e.g. VPN IP changed), clear cache and retry cleanly once!
                     with _CACHE_LOCK:
                         _TURBO_STREAM_CACHE.pop(cache_key, None)
                     if used_cache:
-                        try:
-                            _aria2_rpc_call(rpc_opener, rpc_port, rpc_secret, "aria2.forceShutdown")
-                        except Exception:
-                            pass
-                        try:
-                            proc.wait(timeout=1.0)
-                        except Exception:
-                            proc.terminate()
+                        retry_opts = dict(raw_opts)
+                        if _has_partial_data(part_paths):
+                            retry_opts["_md_is_resuming"] = True
+                        if retry_opts.get("_md_is_resuming"):
+                            retry_opts["_md_resume_target_path"] = str(final_output)
+                        logger.info("Turbo cached URL failed; retrying with fresh extraction (resume=%s)", bool(retry_opts.get("_md_is_resuming")))
                         return _try_turbo_aria2_download(
-                            url, raw_opts, pause_event, cancel_event, on_progress, _allow_cache=False
+                            url, retry_opts, pause_event, cancel_event, on_progress, _allow_cache=False
                         )
+                    err_msg = str(st_res.get("errorMessage") or f"Turbo network error (code {st_res.get('errorCode') or '?'})")
+                    if _has_partial_data(part_paths):
+                        logger.warning("Turbo aria2c error after partial download (%s); preserving .part files for resume", err_msg)
+                        raise RuntimeError(err_msg)
+                    logger.info("Turbo aria2c failed at 0 bytes (%s); falling back to yt-dlp", err_msg)
                     _cleanup_part_files(part_paths)
                     return None
                 if status_str != "complete":
@@ -2483,10 +2510,15 @@ def _try_turbo_aria2_download(
         raise DownloadCancelled("Cancelled by user")
     except (DownloadPaused, DownloadCancelled):
         raise
-    except Exception:
-        # If streams already finished downloading, surface the real post-processing error instead of silently re-downloading!
-        if streams_downloaded:
-            _cleanup_part_files(part_paths)
+    except Exception as exc:
+        logger.warning("Turbo download failed (streams_downloaded=%s): %s", streams_downloaded, exc)
+        # Preserve .part/.aria2 streams whenever any data was downloaded (or FFmpeg merge failed)!
+        if streams_downloaded or _has_partial_data(part_paths):
+            try:
+                if temp_final is not None and temp_final not in part_paths and temp_final.exists():
+                    temp_final.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise
         _cleanup_part_files(part_paths)
         return None
@@ -2760,9 +2792,9 @@ def download_subtitles_only(
                             if on_progress:
                                 on_progress({"event": "file_done", "filepath": str(p)})
         if not written:
-            raise RuntimeError(
-                (pl_sub_errors[-1] if pl_sub_errors else "No matching subtitles could be downloaded for this playlist.")
-            )
+            err_msg = pl_sub_errors[-1] if pl_sub_errors else "No matching subtitles could be downloaded for this playlist."
+            logger.warning("Playlist subtitles failed for %s: %s", url, err_msg)
+            raise RuntimeError(err_msg)
         if pl_sub_errors and on_progress:
             on_progress({"event": "warning", "message": f"{len(pl_sub_errors)} playlist subtitle(s) failed"})
         return str(written[0].parent)
@@ -3096,11 +3128,16 @@ def download_media(
                 raise DownloadPaused("Paused by user")
             if is_playlist_job:
                 if state["downloaded_count"] == 0 and state["skipped_count"] == 0 and not state["last_filepath"]:
-                    raise RuntimeError(state["last_error"] or "All playlist items failed to download.")
+                    err_msg = state["last_error"] or "All playlist items failed to download."
+                    logger.error("Playlist download failed completely for %s: %s", url, err_msg)
+                    raise RuntimeError(err_msg)
                 if state["error_count"] > 0 and (state["downloaded_count"] + state["skipped_count"]) > 0:
+                    logger.warning("Playlist download partial failure (%d errors) for %s", state["error_count"], url)
                     on_progress({"event": "warning", "message": f"{state['error_count']} playlist video(s) failed"})
             elif not info and state["downloaded_count"] == 0 and state["skipped_count"] == 0:
-                raise RuntimeError(state["last_error"] or "Download failed.")
+                err_msg = state["last_error"] or "Download failed."
+                logger.error("yt-dlp download failed for %s: %s", url, err_msg)
+                raise RuntimeError(err_msg)
             if info and not state["last_filepath"]:
                 try:
                     state["last_filepath"] = str(Path(ydl.prepare_filename(info)).with_suffix(f".{target_fmt}"))

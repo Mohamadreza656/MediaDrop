@@ -52,7 +52,22 @@ from proxy_helper import (
     http_get_bytes,
     resolve_proxy,
 )
-from settings import APP_DIR, APP_VERSION, BUNDLE_DIR, CACHE_DIR, GITHUB_REPO, AppSettings, load_settings, save_settings
+from log_helper import get_logger, install_exception_hooks, setup_logging, shutdown_logging
+from settings import (
+    APP_DIR,
+    APP_VERSION,
+    BUNDLE_DIR,
+    CACHE_DIR,
+    GITHUB_REPO,
+    IS_FROZEN,
+    LOG_PATH,
+    LOGS_DIR,
+    AppSettings,
+    load_settings,
+    save_settings,
+)
+
+logger = get_logger("app")
 from subtitle_helper import (
     SubtitleCancelled,
     burn_hard_subtitle,
@@ -248,6 +263,18 @@ class MediaDropController:
         self._hwnd: int = 0
         self._ffmpeg_installing = False
         self._deno_installing = False
+        px = self._current_proxy()
+        logger.info(
+            "Engines ready: ffmpeg=%s (%s), aria2=%s (%s), js=%s (%s), yt-dlp=%s, proxy=%s",
+            self._ffmpeg_ok,
+            self._ffmpeg_ver,
+            self._aria2_ok,
+            self._aria2_ver,
+            self._js_ok,
+            self._js_ver,
+            self._ytdlp_ver,
+            px.label,
+        )
 
     def _bind_window(self, window: webview.Window) -> None:
         self._window = window
@@ -297,9 +324,10 @@ class MediaDropController:
         except Exception:
             return ""
 
-    def _serialize_item(self, item: DownloadItem) -> dict[str, Any]:
+    def _serialize_item(self, item: DownloadItem, include_thumb: bool = True) -> dict[str, Any]:
         d = item.to_dict()
-        d["thumb_data"] = self._thumb_data_uri(item.thumbnail_path)
+        if include_thumb:
+            d["thumb_data"] = self._thumb_data_uri(item.thumbnail_path)
         return d
 
     def _folder_free_bytes(self, folder_path: str = "") -> int:
@@ -350,7 +378,7 @@ class MediaDropController:
         js = f"window.__onBackendState && window.__onBackendState({json.dumps(snap, ensure_ascii=True)});"
         self._eval_js_safe(js)
 
-    def _push_item_patch(self, item_id: str, include_engine: bool = False) -> None:
+    def _push_item_patch(self, item_id: str, include_engine: bool = False, include_thumb: bool = False) -> None:
         self._sync_taskbar_progress()
         if self._closing or not self._window:
             return
@@ -358,7 +386,7 @@ class MediaDropController:
         if not item:
             self._push_full_state()
             return
-        it_json = json.dumps(self._serialize_item(item), ensure_ascii=True)
+        it_json = json.dumps(self._serialize_item(item, include_thumb=include_thumb), ensure_ascii=True)
         eng_json = json.dumps(self._engine_payload(), ensure_ascii=True) if include_engine else "null"
         self._eval_js_safe(f"window.__onItemPatch && window.__onItemPatch({it_json}, {eng_json});")
 
@@ -860,6 +888,7 @@ class MediaDropController:
                 self._preview_cache[cache_key] = (time.monotonic(), payload)
             return payload
         except Exception as exc:
+            logger.warning("Preview failed for %s: %s", clean_url, exc)
             msg = str(exc).splitlines()[0] if str(exc) else "Could not read link"
             low = msg.lower()
             low_url = clean_url.lower()
@@ -999,6 +1028,7 @@ class MediaDropController:
             except InterruptedError:
                 pass
             except Exception as exc:
+                logger.error("FFmpeg install failed: %s", exc, exc_info=True)
                 err_msg = str(exc).splitlines()[0] if str(exc) else "Download failed"
                 _push_status("error", 0.0, err_msg[:110])
             finally:
@@ -1097,6 +1127,7 @@ class MediaDropController:
             except InterruptedError:
                 pass
             except Exception as exc:
+                logger.error("Deno install failed: %s", exc, exc_info=True)
                 err_msg = str(exc).splitlines()[0] if str(exc) else "Deno install failed"
                 _push_status("error", 0.0, err_msg[:110])
             finally:
@@ -1171,6 +1202,7 @@ class MediaDropController:
                 "url": html_url,
             }
         except Exception as exc:
+            logger.warning("Update check failed: %s", exc)
             return {"ok": False, "error": str(exc)[:110]}
 
     def start_download(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1362,11 +1394,13 @@ class MediaDropController:
             # Verify Recycle Bin support & move ALL files BEFORE removing the item — NEVER permanently delete!
             if delete_disk_file and files_to_trash:
                 if not all(path_supports_recycle_bin(p) for p in files_to_trash):
+                    logger.warning("Delete refused (Recycle Bin unsupported) [id=%s]", item_id)
                     return {
                         "ok": False,
                         "error": "Recycle Bin is not supported on network/removable drives — files were kept safe.",
                     }
                 if not send_to_recycle_bin_many(files_to_trash):
+                    logger.warning("Recycle Bin move failed [id=%s] files=%d", item_id, len(files_to_trash))
                     return {
                         "ok": False,
                         "error": "Could not move file(s) to Recycle Bin (a file may be open in another app). Kept safe.",
@@ -1431,6 +1465,12 @@ class MediaDropController:
             self._store.remove(cid)
         self._push_full_state()
 
+    def open_logs_folder(self) -> dict[str, Any]:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        target = str(LOG_PATH) if LOG_PATH.is_file() else str(LOGS_DIR)
+        open_in_explorer(target, play_file=False)
+        return {"ok": True, "path": target}
+
     def open_item(self, item_id: str, play_file: bool = False) -> None:
         item = self._store.get(item_id)
         if not item:
@@ -1477,6 +1517,15 @@ class MediaDropController:
             else:
                 item.status_detail = f"Connecting ({px.label})..." if px.active else "Connecting..."
             self._store.save()
+            logger.info(
+                "Starting job [id=%s kind=%s mode=%s fmt=%s quality=%s proxy=%s]",
+                item.id,
+                item.task_kind,
+                item.mode,
+                item.format,
+                item.quality,
+                px.label,
+            )
 
         self._push_item_patch(item_id, include_engine=True)
 
@@ -1656,6 +1705,13 @@ class MediaDropController:
                     except Exception:
                         pass
                 self._store.save()
+                logger.info(
+                    "Job completed [id=%s mode=%s bytes=%d files=%d]",
+                    item.id,
+                    item.mode,
+                    item.total_bytes,
+                    len(item.output_paths),
+                )
 
             except DownloadPaused:
                 with self._queue_lock:
@@ -1671,6 +1727,7 @@ class MediaDropController:
                 pass
 
             except Exception as exc:
+                logger.error("Job failed [id=%s mode=%s]: %s", item.id, item.mode, exc, exc_info=True)
                 if item.task_kind == "attach_sub" and not item.attach_keep_original and item.output_path and os.path.isfile(item.output_path):
                     err_short = str(exc).splitlines()[0][:75] if str(exc) else "Subtitle attach failed"
                     item.task_kind = "download"
@@ -1711,7 +1768,7 @@ class MediaDropController:
             if path and not self._closing:
                 item.thumbnail_path = path
                 self._store.save()
-                self._push_item_patch(item.id)
+                self._push_item_patch(item.id, include_thumb=True)
 
         threading.Thread(target=grab, daemon=True).start()
 
@@ -1809,6 +1866,8 @@ class MediaDropController:
             t.join(timeout=2.8)
         self._store.mark_active_as_paused()
         save_settings(self._settings)
+        logger.info("MediaDrop shutting down")
+        shutdown_logging()
 
 
 def set_windows_app_id(app_id: str = "MediaDrop.Desktop.App.1") -> None:
@@ -2023,6 +2082,15 @@ def main() -> None:
 
     if not args.allow_multi_instance and not acquire_single_instance_mutex():
         return
+
+    setup_logging()
+    install_exception_hooks()
+    logger.info(
+        "MediaDrop v%s starting (frozen=%s, python=%s)",
+        APP_VERSION,
+        IS_FROZEN,
+        sys.version.split()[0],
+    )
 
     set_windows_app_id()
     if not ensure_webview2_runtime():

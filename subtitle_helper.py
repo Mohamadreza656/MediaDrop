@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from proxy_helper import ResolvedProxy
+from log_helper import get_logger
+
+logger = get_logger("subtitles")
 
 SUBTITLE_EXTENSIONS = {".srt", ".vtt", ".ass", ".ssa"}
 
@@ -648,8 +651,8 @@ def download_subtitles_for_url(
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.extract_info(url, download=True)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("yt-dlp subtitle fallback failed for %s: %s", url, exc)
 
     found_by_lang: dict[str, Path] = {}
     for child in sorted(dest_dir.iterdir()):

@@ -46,6 +46,8 @@ CACHE_DIR = APP_DIR / ".cache"
 THUMBS_DIR = CACHE_DIR / "thumbs"
 YOUTUBE_COOKIES_PATH = CACHE_DIR / "youtube_cookies.txt"
 WEBVIEW_PROFILE_DIR = CACHE_DIR / "webview_profile"
+LOGS_DIR = APP_DIR / "logs"
+LOG_PATH = LOGS_DIR / "mediadrop.log"
 
 
 def default_download_dir() -> str:

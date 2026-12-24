@@ -26,7 +26,7 @@ jobs:
 
       - name: Verify Python & Spec syntax
         run: |
-          python -m py_compile app.py downloader.py proxy_helper.py history_store.py settings.py subtitle_helper.py taskbar_progress.py youtube_auth.py tests/test_mediadrop.py
+          python -m py_compile app.py downloader.py proxy_helper.py history_store.py settings.py subtitle_helper.py taskbar_progress.py youtube_auth.py log_helper.py tests/test_mediadrop.py
           python -c "import ast; ast.parse(open('MediaDrop.spec', encoding='utf-8').read())"
 
       - name: Verify Frontend JS syntax
