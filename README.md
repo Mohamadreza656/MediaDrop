@@ -34,11 +34,7 @@ Download from YouTube, Instagram, and 1,000+ websites — no ads, no clutter.
 
 <br />
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/home-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/home-light.png" />
-  <img src="assets/screenshots/home-dark.png" alt="MediaDrop Screenshot" width="880" />
-</picture>
+<img src="assets/screenshots/demo.gif" alt="MediaDrop Live Demo" width="860" />
 
 </div>
 

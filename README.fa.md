@@ -30,7 +30,7 @@
 
 <br />
 
-<img src="assets/screenshots/persian-dark.png" alt="نمای فارسی MediaDrop" width="880" />
+<img src="assets/screenshots/demo.gif" alt="پیش‌نمایش زنده MediaDrop" width="860" />
 
 </div>
 
@@ -65,9 +65,13 @@
 
 ## 🖼️ تصاویر
 
-| پنجره دانلود جدید | حالت روشن |
+| نمای فارسی و حالت تاریک | پنجره دانلود جدید |
 | :---: | :---: |
-| ![New Download](assets/screenshots/new-download.png) | ![Light Mode](assets/screenshots/home-light.png) |
+| ![Persian Dark Mode](assets/screenshots/persian-dark.png) | ![New Download](assets/screenshots/new-download.png) |
+
+| حالت روشن | حالت تاریک |
+| :---: | :---: |
+| ![Light Mode](assets/screenshots/home-light.png) | ![Dark Mode](assets/screenshots/home-dark.png) |
 
 ---
 
