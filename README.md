@@ -29,7 +29,7 @@ Download from YouTube, Instagram, and 1,000+ websites — no ads, no clutter.
   <a href="#-screenshots">Screenshots</a> •
   <a href="#-faq">FAQ</a> •
   <a href="#-technical-details--build-from-source">Developers</a> •
-  <a href="README.fa.md"><strong>🇮🇷 فارسی</strong></a>
+  <a href="README.fa.md"><strong> فارسی</strong></a>
 </p>
 
 <br />
