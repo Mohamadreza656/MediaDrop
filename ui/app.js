@@ -62,7 +62,7 @@
       resume_banner_one: "1 paused download saved — resume right where you left off.",
       resume_banner_many: "{n} paused downloads saved — resume right where you left off.",
       empty_title: "No downloads yet",
-      empty_sub: "Press Ctrl+V anywhere to paste a link, or click + New download.",
+      empty_sub: "Press Ctrl+V anywhere to paste link(s), drop a .txt file, or click + New download.",
       empty_no_match: "No matching downloads",
       empty_no_filter: "No {label}",
       empty_try_search: "Try a different search term.",
@@ -118,6 +118,30 @@
       ctx_inp_clear: "Clear",
       copied_link: "Link copied to clipboard",
       media_link: "Media or playlist link",
+      input_single: "Single link",
+      input_batch: "Batch / List",
+      batch_links_label: "Links (one per line)",
+      batch_links_ph: "https://www.youtube.com/watch?v=...\nhttps://www.instagram.com/reel/...\nOr drop a .txt file here",
+      import_txt: "Import .txt",
+      batch_1_ready: "1 link ready",
+      batch_n_ready: "{n} links ready",
+      batch_no_valid: "No valid links yet",
+      batch_over_limit: "{n} / {max} max",
+      batch_dup_skipped: "1 duplicate skipped",
+      batch_dups_skipped: "{n} duplicates skipped",
+      batch_inv_ignored: "{n} invalid ignored",
+      batch_enter_links: "Add links to download",
+      batch_too_many_btn: "Max {max} links per batch",
+      batch_err_empty: "Please enter at least one valid link starting with http:// or https://",
+      batch_err_too_many: "Too many links in one batch (maximum {max}).",
+      batch_sub_hint: "Applied to all links in batch",
+      batch_auto_switched: "Switched to Batch mode — {n} links detected",
+      batch_loaded_file: "Loaded {n} link(s) from {name}",
+      batch_file_no_links: "No valid links found in {name}",
+      batch_drop_txt_only: "Please drop a plain text (.txt) file containing links.",
+      batch_file_too_large: "File is too large (max 2 MB).",
+      batch_queued_toast: "Added {n} link(s) to download queue",
+      drop_overlay_text: "Drop link or .txt file to download",
       paste: "Paste",
       preview: "Preview",
       loading: "Loading...",
@@ -130,7 +154,11 @@
       opening_yt: "Opening YouTube...",
       signed_in_toast: "Signed in to YouTube!",
       yt_signin_needed_title: "YouTube sign-in required (common on VPNs)",
-      yt_signin_needed_sub: "YouTube asked to verify you're not a bot. Sign in once with your YouTube account to unlock previews & downloads:",
+      yt_signin_needed_sub: "YouTube asked to verify you're not a bot. Your password is never stored and the Google session is wiped right after saving — for extra safety, using a secondary Gmail is recommended.",
+      yt_privacy_title: "Before signing in to YouTube",
+      yt_privacy_body: "We've designed sign-in to keep your account as safe as possible: MediaDrop never sees or stores your Google password, your Google sign-in session is wiped as soon as the window closes, and only YouTube cookies are saved encrypted locally on this PC (nothing is sent to any server).",
+      yt_privacy_tip: "💡 For extra peace of mind, we recommend signing in with a secondary (non-primary) Google account.",
+      yt_privacy_continue: "Continue to YouTube",
       preview_failed_title: "Could not preview link",
       load_playlist: "Load full playlist",
       single_video: "Single video only",
@@ -201,6 +229,29 @@
       disk_warn_low: "Low disk space: ~{est} estimated, only {free} free on target drive.",
       disk_warn_full: "Not enough disk space! ~{est} estimated exceeds {free} free on target drive.",
       settings: "Settings",
+      set_tab_general: "General",
+      set_tab_network: "Network & Speed",
+      set_tab_accounts: "Accounts",
+      set_tab_about: "About & Tools",
+      set_appearance_section: "Appearance",
+      theme_label: "Theme",
+      theme_light: "Light",
+      theme_dark: "Dark",
+      theme_system: "System",
+      accent_label: "Accent color",
+      accent_hint: "Buttons, active tabs & progress bars",
+      about_app_section: "Application & diagnostics",
+      engines_section: "External engines & tools",
+      engine_required: "REQUIRED",
+      engine_ready: "Ready",
+      engine_missing: "Missing",
+      engine_ytdlp_desc: "Core media downloader engine",
+      engine_ffmpeg_desc: "Audio, HD video merge & subtitles",
+      engine_aria2_desc: "Multi-connection Turbo downloads",
+      engine_js_desc: "JavaScript runtime for YouTube formats",
+      restore_defaults: "↺ Restore defaults",
+      defaults_restored_toast: "Defaults loaded — click Save settings to apply.",
+      set_queue_section: "Queue & startup",
       set_vpn_section: "VPN & Proxy (v2rayN Set System Proxy)",
       refresh: "Refresh",
       proxy_mode: "Proxy mode",
@@ -218,7 +269,7 @@
       resignin_yt: "Re-sign in",
       sign_out: "Sign out",
       signed_out_hint: "Signed out and wiped encrypted YouTube cookies & login session.",
-      yt_auth_hint: "Optional (fixes VPN bot checks). Google sign-in session is wiped right after saving; YouTube-only cookies are encrypted locally with Windows DPAPI.",
+      yt_auth_hint: "Optional (fixes VPN bot checks). No password is stored and the Google session is wiped after saving — only YouTube cookies stay encrypted locally. Using a secondary Gmail is recommended.",
       cookie_source: "Cookie source",
       cookie_none: "None (default)",
       cookie_yt: "In-app YouTube Sign-In",
@@ -300,7 +351,7 @@
       resume_banner_one: "۱ دانلود متوقف‌شده ذخیره شده — دقیقاً از ادامه دانلود کنید.",
       resume_banner_many: "{n} دانلود متوقف‌شده ذخیره شده — دقیقاً از ادامه دانلود کنید.",
       empty_title: "هنوز دانلودی ثبت نشده",
-      empty_sub: "هر جای صفحه Ctrl+V بزنید تا لینک پیست شود، یا روی + دانلود جدید کلیک کنید.",
+      empty_sub: "هر جای صفحه Ctrl+V بزنید، فایل .txt رها کنید، یا روی + دانلود جدید کلیک کنید.",
       empty_no_match: "دانلودی با این مشخصات پیدا نشد",
       empty_no_filter: "موردی در «{label}» نیست",
       empty_try_search: "عبارت جستجوی دیگری امتحان کنید.",
@@ -356,6 +407,30 @@
       ctx_inp_clear: "پاک کردن",
       copied_link: "لینک در کلیپ‌بورد کپی شد",
       media_link: "لینک ویدیو یا پلی‌لیست",
+      input_single: "تک لینک",
+      input_batch: "دانلود گروهی (Batch)",
+      batch_links_label: "لینک‌ها (هر لینک در یک خط)",
+      batch_links_ph: "https://www.youtube.com/watch?v=...\nhttps://www.instagram.com/reel/...\nیا یک فایل .txt را اینجا رها کنید",
+      import_txt: "انتخاب فایل .txt",
+      batch_1_ready: "۱ لینک آماده",
+      batch_n_ready: "{n} لینک آماده",
+      batch_no_valid: "لینک معتبری پیدا نشد",
+      batch_over_limit: "{n} از حداکثر {max}",
+      batch_dup_skipped: "۱ تکراری حذف شد",
+      batch_dups_skipped: "{n} تکراری حذف شد",
+      batch_inv_ignored: "{n} خط نامعتبر نادیده گرفته شد",
+      batch_enter_links: "لینک‌ها را وارد کنید",
+      batch_too_many_btn: "حداکثر {max} لینک در هر گروه",
+      batch_err_empty: "لطفاً حداقل یک لینک معتبر با شروع http:// یا https:// وارد کنید.",
+      batch_err_too_many: "تعداد لینک‌ها بیش از حد مجاز است (حداکثر {max} لینک).",
+      batch_sub_hint: "برای همه لینک‌های گروه اعمال می‌شود",
+      batch_auto_switched: "حالت گروهی فعال شد — {n} لینک شناسایی شد",
+      batch_loaded_file: "{n} لینک از فایل {name} اضافه شد",
+      batch_file_no_links: "لینک معتبری در فایل {name} پیدا نشد",
+      batch_drop_txt_only: "لطفاً یک فایل متنی (.txt) حاوی لینک‌ها رها کنید.",
+      batch_file_too_large: "حجم فایل بیش از حد مجاز است (حداکثر ۲ مگابایت).",
+      batch_queued_toast: "{n} لینک به صف دانلود اضافه شد",
+      drop_overlay_text: "لینک یا فایل .txt را برای دانلود رها کنید",
       paste: "پیست",
       preview: "پیش‌نمایش",
       loading: "در حال دریافت...",
@@ -368,7 +443,11 @@
       opening_yt: "در حال باز کردن یوتیوب...",
       signed_in_toast: "ورود به حساب یوتیوب انجام شد!",
       yt_signin_needed_title: "نیاز به ورود به حساب یوتیوب (معمول روی VPN)",
-      yt_signin_needed_sub: "یوتیوب برای اطمینان از ربات نبودن، ورود به اکانت می‌خواهد. یک‌بار وارد شوید تا پیش‌نمایش و دانلود باز شود:",
+      yt_signin_needed_sub: "یوتیوب برای اطمینان از ربات نبودن، ورود به اکانت می‌خواهد. هیچ رمزی ذخیره نمی‌شود و نشست گوگل بلافاصله پس از ورود پاک می‌گردد — برای اطمینان بیشتر، استفاده از یک جیمیل غیر اصلی پیشنهاد می‌شود.",
+      yt_privacy_title: "نکته امنیتی قبل از ورود به یوتیوب",
+      yt_privacy_body: "تلاش شده اطلاعات حساب شما تا جای ممکن امن و محفوظ بماند: MediaDrop هیچ دسترسی به رمز جیمیل شما ندارد و رمزی ذخیره نمی‌کند، نشست ورود گوگل بلافاصله پس از بستن پنجره پاک می‌شود و فقط کوکی یوتیوب به‌صورت رمزنگاری‌شده روی همین سیستم ذخیره می‌گردد (هیچ اطلاعاتی به هیچ سروری ارسال نمی‌شود).",
+      yt_privacy_tip: "💡 با این حال، برای خیال راحت‌تر پیشنهاد می‌کنیم با یک جیمیل فرعی (غیر اصلی) وارد شوید.",
+      yt_privacy_continue: "ادامه و ورود به یوتیوب",
       preview_failed_title: "خطا در پیش‌نمایش لینک",
       load_playlist: "نمایش کل پلی‌لیست",
       single_video: "فقط همین ویدیو",
@@ -439,6 +518,29 @@
       disk_warn_low: "هشدار کمبود فضای دیسک: حجم تخمینی ~{est} است و فقط {free} فضای خالی دارید.",
       disk_warn_full: "فضای دیسک کافی نیست! حجم تخمینی ~{est} بیشتر از {free} فضای خالی این درایو است.",
       settings: "تنظیمات",
+      set_tab_general: "عمومی",
+      set_tab_network: "شبکه و سرعت",
+      set_tab_accounts: "حساب‌ها",
+      set_tab_about: "درباره و ابزارها",
+      set_appearance_section: "ظاهر برنامه",
+      theme_label: "تم رنگی",
+      theme_light: "روشن",
+      theme_dark: "تیره",
+      theme_system: "سیستم",
+      accent_label: "رنگ اصلی",
+      accent_hint: "دکمه‌ها، تب‌های فعال و نوار پیشرفت",
+      about_app_section: "برنامه و عیب‌یابی",
+      engines_section: "موتورها و ابزارهای جانبی",
+      engine_required: "ضروری",
+      engine_ready: "آماده",
+      engine_missing: "نصب نشده",
+      engine_ytdlp_desc: "موتور اصلی دانلود ویدیو و صدا",
+      engine_ffmpeg_desc: "ادغام ویدیو HD، تبدیل صدا و زیرنویس",
+      engine_aria2_desc: "دانلود چنداتصالی با سرعت بالا",
+      engine_js_desc: "موتور جاوااسکریپت برای فرمت‌های یوتیوب",
+      restore_defaults: "↺ بازگشت به پیش‌فرض",
+      defaults_restored_toast: "تنظیمات پیش‌فرض بارگذاری شد — برای اعمال، ذخیره را بزنید.",
+      set_queue_section: "صف دانلود و شروع",
       set_vpn_section: "فیلترشکن و پروکسی (v2rayN Set System Proxy)",
       refresh: "بروزرسانی",
       proxy_mode: "حالت پروکسی",
@@ -456,7 +558,7 @@
       resignin_yt: "ورود مجدد",
       sign_out: "خروج",
       signed_out_hint: "خارج شدید؛ کوکی رمزنگاری‌شده یوتیوب و نشست ورود پاک شد.",
-      yt_auth_hint: "اختیاری (برای رفع خطای ربات VPN). نشست جیمیل بلافاصله پس از ذخیره پاک می‌شود و فقط کوکی یوتیوب با رمزنگاری ویندوز (DPAPI) روی همین سیستم ذخیره می‌گردد.",
+      yt_auth_hint: "اختیاری (برای رفع خطای ربات VPN). هیچ رمزی ذخیره نمی‌شود و نشست گوگل بلافاصله پاک می‌گردد؛ فقط کوکی یوتیوب به‌صورت رمزنگاری‌شده روی همین سیستم می‌ماند. استفاده از جیمیل غیر اصلی پیشنهاد می‌شود.",
       cookie_source: "منبع کوکی",
       cookie_none: "هیچ‌کدام (پیش‌فرض)",
       cookie_yt: "ورود داخلی یوتیوب",
@@ -585,6 +687,10 @@
     if (s.startsWith("Could not move file")) return "انتقال فایل به سطل زباله ممکن نشد (شاید فایل در برنامه دیگری باز است). فایل حفظ شد.";
     if (s.startsWith("All playlist items failed")) return "دانلود هیچ‌یک از ویدیوهای پلی‌لیست موفق نبود.";
     if (s.startsWith("YouTube blocked this auto-translated subtitle")) return "یوتیوب موقتاً این زیرنویس ترجمه‌شده را محدود کرد (429) — چند ثانیه بعد دوباره تلاش کنید.";
+    if (s === "File is too large (max 2 MB).") return "حجم فایل بیش از حد مجاز است (حداکثر ۲ مگابایت).";
+    if (s === "Please choose a plain text (.txt) file.") return "لطفاً یک فایل متنی (.txt) انتخاب کنید.";
+    if (s === "Please enter at least one valid http:// or https:// link.") return "لطفاً حداقل یک لینک معتبر با شروع http:// یا https:// وارد کنید.";
+    if ((m = s.match(/^Too many links in one batch \(maximum (\d+)\)\.$/))) return `تعداد لینک‌ها بیش از حد مجاز است (حداکثر ${m[1]} لینک).`;
 
     return s;
   }
@@ -608,6 +714,10 @@
     if ($("clearDoneBtn")) $("clearDoneBtn").title = t("clear_done");
     if ($("newDownloadBtn")) $("newDownloadBtn").title = `${t("new_download")} (Ctrl+N)`;
     if ($("settingsBtn")) $("settingsBtn").title = t("settings");
+    if ($("newModal") && $("newModal").classList.contains("open") && state.newInputMode === "batch") {
+      renderBatchSummaryUI();
+      renderNewSubPanel();
+    }
   }
 
   const ICONS = {
@@ -617,6 +727,7 @@
     play: `<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
     retry: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
     folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
     close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
     check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
     alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
@@ -703,7 +814,11 @@
     },
     activeFilter: "all",
     searchQuery: "",
+    settingsTab: "general",
+    settingsDraftTheme: "light",
+    settingsDraftAccent: "amber",
     bannerDismissed: false,
+    newInputMode: "single",   // "single" | "batch"
     newMode: "video",
     tabPrefs: {
       video: { format: "mp4", quality: "1080p", audioTrack: "auto", subs: false, thumb: false, clip: false },
@@ -866,7 +981,25 @@
 
   let activeThemeVT = null;
 
-  function applyTheme(theme, animate = false, originEl = null) {
+  const VALID_ACCENTS = ["amber", "slate", "blue", "green", "purple", "rose", "teal"];
+
+  function resolveEffectiveTheme(themePref) {
+    const t = String(themePref || "light").toLowerCase();
+    if (t === "system") {
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+    }
+    return t === "dark" ? "dark" : "light";
+  }
+
+  function applyAccentColor(accent) {
+    const valid = VALID_ACCENTS.includes(accent) ? accent : "amber";
+    document.documentElement.setAttribute("data-accent", valid);
+  }
+
+  function applyTheme(themePref, animate = false, originEl = null) {
+    const theme = resolveEffectiveTheme(themePref);
     const cur = document.documentElement.getAttribute("data-theme");
     const doApply = () => {
       document.documentElement.setAttribute("data-theme", theme);
@@ -1010,6 +1143,7 @@
     $("unitMbs").classList.toggle("active", state.settings.speed_unit === "MB/s");
     $("unitMbps").classList.toggle("active", state.settings.speed_unit === "Mbps");
     syncSegmentedSlider($("unitMbs").parentElement, true);
+    applyAccentColor(state.settings.accent_color || "amber");
     applyTheme(state.settings.theme, false);
   }
 
@@ -1198,6 +1332,17 @@
         primaryBtn.className = "btn btn-icon act-primary";
       }
     }
+
+    const trashBtn = el.querySelector(".act-trash");
+    if (trashBtn) {
+      const hasDiskFile =
+        it.status === "completed" &&
+        Boolean(it.output_path || (Array.isArray(it.output_paths) && it.output_paths.length > 0));
+      trashBtn.style.display = hasDiskFile ? "inline-flex" : "none";
+      trashBtn.title = t("ctx_delete");
+    }
+    const removeBtn = el.querySelector(".act-remove");
+    if (removeBtn) removeBtn.title = t("ctx_remove");
   }
 
   function createRowDOM(it) {
@@ -1213,7 +1358,8 @@
       <div class="row-status"></div>
       <div class="row-actions">
         <button class="btn btn-icon act-primary" type="button"></button>
-        <button class="btn btn-icon danger act-remove" type="button" title="Remove from list">${ICONS.close}</button>
+        <button class="btn btn-icon danger act-trash" type="button" style="display:none;">${ICONS.trash}</button>
+        <button class="btn btn-icon danger act-remove" type="button">${ICONS.close}</button>
       </div>
     `;
 
@@ -1246,6 +1392,13 @@
         renderTopAndBottomBars();
         api().resume_item(cur.id);
       }
+    };
+
+    el.querySelector(".act-trash").onclick = (e) => {
+      e.stopPropagation();
+      const cur = state.items.find((x) => x.id === it.id);
+      if (!cur || !api()) return;
+      openDeleteConfirm(cur);
     };
 
     el.querySelector(".act-remove").onclick = (e) => {
@@ -1423,6 +1576,12 @@
           inputEl.focus();
           inputEl.dispatchEvent(new Event("input", { bubbles: true }));
           if (inputEl.id === "urlInput") {
+            if (hasMultipleUrls(clip)) {
+              setNewInputMode("batch", true);
+              appendTextToBatch(clip);
+              toast(t("batch_auto_switched", { n: parseBatchUrls(clip).totalValid }));
+              return;
+            }
             state.wantPlaylist = null;
             const trimmed = inputEl.value.trim();
             if (/^https?:\/\/\S+\.\S+/i.test(trimmed)) {
@@ -1539,8 +1698,223 @@
     $("confirmModal").classList.remove("open");
   }
 
+  let ytPrivacyResolver = null;
+
+  function askYoutubeSigninNotice() {
+    const modal = $("ytPrivacyModal");
+    if (!modal) return Promise.resolve(true);
+    if (ytPrivacyResolver) {
+      ytPrivacyResolver(false);
+      ytPrivacyResolver = null;
+    }
+    return new Promise((resolve) => {
+      ytPrivacyResolver = resolve;
+      modal.classList.add("open");
+    });
+  }
+
+  function closeYtPrivacyModal(accepted = false) {
+    const modal = $("ytPrivacyModal");
+    if (modal) modal.classList.remove("open");
+    if (ytPrivacyResolver) {
+      const done = ytPrivacyResolver;
+      ytPrivacyResolver = null;
+      done(Boolean(accepted));
+    }
+  }
+
   /* ---------------- Smart Duplicate Banner & Playlist Picker ---------------- */
+  const MAX_BATCH_URLS = 500;
+  const MAX_BATCH_FILE_BYTES = 2 * 1024 * 1024;
+  const _URL_EXTRACT_RE = /https?:\/\/[^\s<>"'`]+/gi;
+  const _VALID_HTTP_URL_RE = /^https?:\/\/(?:localhost(?::\d+)?|[^\s/]+\.[^\s/]+)(?:[/?#]\S*)?$/i;
+
+  function parseBatchUrls(rawText) {
+    const normalized = String(rawText || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const urls = [];
+    const seen = new Set();
+    let duplicateCount = 0;
+    let invalidCount = 0;
+
+    for (const rawLine of normalized.split("\n")) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#") || line.startsWith("//")) continue;
+      let candidates = [];
+      if (_VALID_HTTP_URL_RE.test(line)) {
+        candidates = [line];
+      } else {
+        const matches = line.match(_URL_EXTRACT_RE) || [];
+        for (const m of matches) {
+          const cleaned = m.replace(/[.,;)>\]'"]+$/, "");
+          if (_VALID_HTTP_URL_RE.test(cleaned)) candidates.push(cleaned);
+        }
+      }
+      if (candidates.length === 0) {
+        invalidCount++;
+        continue;
+      }
+      for (const cand of candidates) {
+        if (seen.has(cand)) duplicateCount++;
+        else {
+          seen.add(cand);
+          urls.push(cand);
+        }
+      }
+    }
+    return { urls, totalValid: urls.length, duplicateCount, invalidCount };
+  }
+
+  function hasMultipleUrls(rawText) {
+    return parseBatchUrls(rawText).totalValid > 1;
+  }
+
+  function appendTextToBatch(rawText) {
+    const ta = $("batchUrlInput");
+    if (!ta) return;
+    const addition = String(rawText || "").replace(/^\uFEFF/, "").trim();
+    if (!addition) return;
+    const existing = ta.value.trim();
+    ta.value = existing ? `${existing}\n${addition}` : addition;
+    $("newModalError").style.display = "none";
+    renderBatchSummaryUI();
+  }
+
+  function renderBatchSummaryUI() {
+    const ta = $("batchUrlInput");
+    const badge = $("batchCounterBadge");
+    const warnEl = $("batchWarnHint");
+    const clearBtn = $("batchClearBtn");
+    if (!ta || !badge) return;
+
+    const raw = ta.value;
+    const parsed = parseBatchUrls(raw);
+    const hasAnyText = raw.trim().length > 0;
+    if (clearBtn) clearBtn.style.display = hasAnyText ? "inline-flex" : "none";
+
+    badge.classList.remove("empty", "over-limit");
+    if (parsed.totalValid === 0) {
+      badge.style.display = hasAnyText ? "inline-flex" : "none";
+      badge.classList.add("empty");
+      badge.textContent = t("batch_no_valid");
+    } else if (parsed.totalValid > MAX_BATCH_URLS) {
+      badge.style.display = "inline-flex";
+      badge.classList.add("over-limit");
+      badge.textContent = t("batch_over_limit", { n: parsed.totalValid, max: MAX_BATCH_URLS });
+    } else {
+      badge.style.display = "inline-flex";
+      badge.textContent = parsed.totalValid === 1
+        ? t("batch_1_ready")
+        : t("batch_n_ready", { n: parsed.totalValid });
+    }
+
+    if (warnEl) {
+      const notes = [];
+      if (parsed.duplicateCount === 1) notes.push(t("batch_dup_skipped"));
+      else if (parsed.duplicateCount > 1) notes.push(t("batch_dups_skipped", { n: parsed.duplicateCount }));
+      if (parsed.invalidCount > 0) notes.push(t("batch_inv_ignored", { n: parsed.invalidCount }));
+      warnEl.textContent = notes.join(" · ");
+      warnEl.style.display = notes.length > 0 ? "inline" : "none";
+    }
+
+    if (state.newInputMode !== "batch") return;
+
+    const startBtn = $("startDownloadBtn");
+    if (parsed.totalValid === 0) {
+      startBtn.disabled = true;
+      startBtn.textContent = t("batch_enter_links");
+    } else if (parsed.totalValid > MAX_BATCH_URLS) {
+      startBtn.disabled = true;
+      startBtn.textContent = t("batch_too_many_btn", { max: MAX_BATCH_URLS });
+    } else {
+      startBtn.disabled = false;
+      const n = parsed.totalValid;
+      if (state.newMode === "subtitles") {
+        startBtn.textContent = n === 1 ? t("dl_1_sub") : t("dl_n_subs", { n });
+      } else if (state.newMode === "audio") {
+        startBtn.textContent = n === 1 ? t("dl_1_audio") : t("dl_n_audio", { n });
+      } else {
+        startBtn.textContent = n === 1 ? t("dl_1_video") : t("dl_n_videos", { n });
+      }
+    }
+    $("newFooterHint").textContent = state.settings && state.settings.turbo_mode !== false
+      ? t("turbo_active_hint")
+      : "";
+  }
+
+  function setNewInputMode(mode, animate = true) {
+    const isBatch = mode === "batch";
+    state.newInputMode = isBatch ? "batch" : "single";
+    if ($("inputModeSingleBtn")) $("inputModeSingleBtn").classList.toggle("active", !isBatch);
+    if ($("inputModeBatchBtn")) $("inputModeBatchBtn").classList.toggle("active", isBatch);
+    syncSegmentedSlider($("newInputModeSeg"), animate);
+
+    if ($("singleInputBlock")) $("singleInputBlock").style.display = isBatch ? "none" : "block";
+    if ($("batchInputBlock")) $("batchInputBlock").style.display = isBatch ? "flex" : "none";
+    $("newModalError").style.display = "none";
+
+    if (isBatch) {
+      state.fetchSeq++;
+      setPreviewLoadingVisible(false);
+      setPreviewCardVisible(false);
+      const singleVal = ($("urlInput").value || "").trim();
+      const batchVal = ($("batchUrlInput").value || "").trim();
+      if (!batchVal && singleVal) {
+        $("batchUrlInput").value = singleVal;
+      }
+      state.availableQualities = [];
+      state.qualitySizes = {};
+      state.availableAudioTracks = [];
+      state.newSubAvailable = [];
+      state.newSubSource = "video";
+      populateQualityOptions();
+      populateAudioTrackOptions("auto");
+      renderDuplicateAndPlaylistUI();
+      renderNewSubPanel();
+      renderClipPanel();
+      renderBatchSummaryUI();
+      if ($("newModal").classList.contains("open")) {
+        setTimeout(() => $("batchUrlInput").focus(), 20);
+      }
+    } else {
+      const singleVal = ($("urlInput").value || "").trim();
+      const parsedBatch = parseBatchUrls($("batchUrlInput").value);
+      if (!singleVal && parsedBatch.totalValid === 1) {
+        $("urlInput").value = parsedBatch.urls[0];
+      }
+      renderDuplicateAndPlaylistUI();
+      renderNewSubPanel();
+      renderClipPanel();
+      syncNewModalExpansion();
+      if ($("newModal").classList.contains("open")) {
+        if (isValidLink($("urlInput").value) && !(state.fetchedInfo && state.fetchedInfo.url === $("urlInput").value.trim())) {
+          triggerPreviewFetch();
+        }
+        setTimeout(() => $("urlInput").focus(), 20);
+      }
+    }
+  }
+
   function renderDuplicateAndPlaylistUI() {
+    if (state.newInputMode === "batch") {
+      $("newModalCard").classList.remove("modal-wide");
+      $("dupBanner").classList.remove("visible");
+      $("playlistPicker").classList.remove("visible");
+      $("plSkipWrap").style.display = "none";
+      $("chkClipWrap").style.display = "none";
+      $("newChecksCard").style.display = state.newMode === "subtitles" ? "none" : "flex";
+      const cnRow = $("customNameRow");
+      if (cnRow) cnRow.style.display = "none";
+      const switchBtn = $("switchPlaylistModeBtn");
+      if (switchBtn) switchBtn.style.display = "none";
+      const qBadge = $("qualitySizeBadge");
+      if (qBadge) qBadge.style.display = "none";
+      const warnBanner = $("diskWarnBanner");
+      if (warnBanner) warnBanner.classList.remove("visible", "danger");
+      renderClipPanel();
+      renderBatchSummaryUI();
+      return;
+    }
+
     const dup = state.duplicateInfo;
     const info = state.fetchedInfo;
     const isPl = !!(info && info.is_playlist);
@@ -1777,7 +2151,8 @@
     const panel = $("newClipPanel");
     const info = state.fetchedInfo;
     const isPl = !!(info && info.is_playlist);
-    const enabled = !isPl && state.newMode !== "subtitles" && $("chkClip").checked;
+    const isBatch = state.newInputMode === "batch";
+    const enabled = !isBatch && !isPl && state.newMode !== "subtitles" && $("chkClip").checked;
     panel.classList.toggle("visible", enabled);
     if (!enabled) {
       $("clipSummaryBadge").style.display = "none";
@@ -1966,8 +2341,9 @@
 
     const info = state.fetchedInfo;
     const isPl = !!(info && info.is_playlist);
+    const isBatch = state.newInputMode === "batch";
     const tracks = Array.isArray(state.availableAudioTracks) ? state.availableAudioTracks : [];
-    const show = state.newMode === "video" && !isPl && tracks.length > 0;
+    const show = !isBatch && state.newMode === "video" && !isPl && tracks.length > 0;
     reveal.classList.toggle("open", show);
     if (!show) return;
 
@@ -2058,13 +2434,14 @@
     populateAudioTrackOptions(isVideo && savedTab ? savedTab.audioTrack : "auto");
 
     // Show "Add subtitles" ONLY in Video mode (never in Audio only or Subtitles only)
+    const isBatch = state.newInputMode === "batch";
     $("chkSubsWrap").style.display = isVideo ? "inline-flex" : "none";
     $("chkThumbWrap").style.display = isSubsOnly ? "none" : "inline-flex";
     const isPl = !!(state.fetchedInfo && state.fetchedInfo.is_playlist);
-    $("chkClipWrap").style.display = (!isPl && !isSubsOnly) ? "inline-flex" : "none";
-    $("newChecksCard").style.display = (isSubsOnly && !isPl) ? "none" : "flex";
+    $("chkClipWrap").style.display = (!isBatch && !isPl && !isSubsOnly) ? "inline-flex" : "none";
+    $("newChecksCard").style.display = (isSubsOnly && (!isPl || isBatch)) ? "none" : "flex";
     const cnRow = $("customNameRow");
-    if (cnRow) cnRow.style.display = isPl ? "none" : "block";
+    if (cnRow) cnRow.style.display = (isPl || isBatch) ? "none" : "block";
 
     if (isVideo) {
       $("chkSubs").disabled = false;
@@ -2172,15 +2549,16 @@
     panel.classList.toggle("visible", enabled);
     if (!enabled) return;
 
+    const isBatch = state.newInputMode === "batch";
     $("newSubModeRow").style.display = isSubsOnly ? "none" : "flex";
-    $("newSubSourceRow").style.display = isSubsOnly ? "none" : "flex";
+    $("newSubSourceRow").style.display = (isSubsOnly || isBatch) ? "none" : "flex";
 
     setSegmentedValue("newSubModeSeg", state.newSubMode);
-    setSegmentedValue("newSubSourceSeg", state.newSubSource);
+    setSegmentedValue("newSubSourceSeg", isBatch ? "video" : state.newSubSource);
     setSegmentedValue("newSubFontSeg", state.newSubFontSize);
 
     const isHard = !isSubsOnly && state.newSubMode === "hard";
-    const isLocal = !isSubsOnly && state.newSubSource === "local";
+    const isLocal = !isSubsOnly && !isBatch && state.newSubSource === "local";
 
     // If switched to Hard-sub with >1 selected languages, keep only the first one
     if (isHard && state.newSubSelected.size > 1) {
@@ -2193,9 +2571,12 @@
     $("newSubFontRow").style.display = isHard ? "flex" : "none";
 
     if (!isLocal) {
-      const hasFetchedSubs = Array.isArray(state.newSubAvailable) && state.newSubAvailable.length > 0;
+      const hasFetchedSubs = !isBatch && Array.isArray(state.newSubAvailable) && state.newSubAvailable.length > 0;
       const listToShow = hasFetchedSubs ? state.newSubAvailable : QUICK_FALLBACK_SUBS;
-      if (hasFetchedSubs) {
+      if (isBatch) {
+        $("newSubCountHint").textContent = t("batch_sub_hint");
+        $("newSubManualLangRow").style.display = "flex";
+      } else if (hasFetchedSubs) {
         $("newSubCountHint").textContent = `${state.newSubAvailable.length} tracks • ${state.newSubSelected.size} selected`;
         $("newSubManualLangRow").style.display = "none";
       } else if (state.fetchedInfo && !state.fetchedInfo.is_playlist && !state.fetchedInfo._quickOnly) {
@@ -2310,7 +2691,7 @@
 
   let bootPromise = null;
 
-  async function openNewModal(initialUrl = "") {
+  async function openNewModal(initialUrl = "", initialMode = "single") {
     if (!state.settings && bootPromise) {
       await bootPromise;
     }
@@ -2352,23 +2733,34 @@
     $("chkSkip").checked = true;
     $("clipStartInput").value = "";
     $("clipEndInput").value = "";
+    $("batchUrlInput").value = "";
+
+    const startUrl = (initialUrl || "").trim();
+    const useBatch = initialMode === "batch" || hasMultipleUrls(startUrl);
+    if (useBatch) {
+      $("urlInput").value = "";
+      $("batchUrlInput").value = startUrl;
+      state.newInputMode = "batch";
+    } else {
+      $("urlInput").value = startUrl;
+      state.newInputMode = "single";
+    }
+
     setNewMode(state.settings.default_mode || "video", false);
+    setNewInputMode(useBatch ? "batch" : "single", false);
 
     $("saveDirInput").value = state.settings.download_dir || "";
     state.targetDriveFreeBytes = (state.engine && state.engine.disk_free_bytes) || 0;
     refreshTargetDriveFreeSpace();
 
-    const startUrl = (initialUrl || "").trim();
-
-    $("urlInput").value = startUrl;
-    syncNewModalExpansion();
     $("newModal").classList.add("open");
     requestAnimationFrame(() => refreshAllSegmentedSliders(false));
     setTimeout(() => {
-      $("urlInput").focus();
+      if (useBatch) $("batchUrlInput").focus();
+      else $("urlInput").focus();
     }, 30);
 
-    if (isValidLink(startUrl)) {
+    if (!useBatch && isValidLink(startUrl)) {
       triggerPreviewFetch();
     }
   }
@@ -2379,7 +2771,7 @@
   }
 
   async function recheckLocalDuplicate() {
-    if (!state.fetchedInfo || !api()) return;
+    if (state.newInputMode === "batch" || !state.fetchedInfo || !api()) return;
     const info = state.fetchedInfo;
     const qual = state.newMode === "subtitles" ? "" : ($("qualitySelect") ? $("qualitySelect").value : "");
     const aTrack = (state.newMode === "video" && !info.is_playlist && $("audioTrackSelect") && $("audioTrackSelect").value !== "auto")
@@ -2467,6 +2859,7 @@
   }
 
   async function triggerPreviewFetch() {
+    if (state.newInputMode === "batch") return;
     const url = $("urlInput").value.trim();
     if (!isValidLink(url) || !api()) return;
     syncNewModalExpansion();
@@ -2581,8 +2974,60 @@
   }
 
   async function submitNewDownload() {
-    const url = $("urlInput").value.trim();
     const errEl = $("newModalError");
+    if (state.newInputMode === "batch") {
+      if (!api()) return;
+      const parsed = parseBatchUrls($("batchUrlInput").value);
+      if (parsed.totalValid === 0) {
+        errEl.textContent = t("batch_err_empty");
+        errEl.style.display = "block";
+        return;
+      }
+      if (parsed.totalValid > MAX_BATCH_URLS) {
+        errEl.textContent = t("batch_err_too_many", { max: MAX_BATCH_URLS });
+        errEl.style.display = "block";
+        return;
+      }
+
+      const isSubsOnly = state.newMode === "subtitles";
+      const subsEnabled = isSubsOnly || (state.newMode === "video" && !$("chkSubs").disabled && $("chkSubs").checked);
+      let subLangsStr = "";
+      if (subsEnabled) {
+        const manualTxt = $("newSubManualLangInput").value.trim();
+        subLangsStr = manualTxt || Array.from(state.newSubSelected).join(",");
+        if (!subLangsStr) {
+          errEl.textContent = t("err_select_sub_lang");
+          errEl.style.display = "block";
+          return;
+        }
+      }
+
+      const batchPayload = {
+        urls: parsed.urls,
+        mode: state.newMode,
+        format: $("formatSelect").value,
+        quality: isSubsOnly ? subLangsStr : $("qualitySelect").value,
+        save_dir: $("saveDirInput").value.trim(),
+        subtitles: subsEnabled,
+        subtitle_mode: isSubsOnly ? "separate" : (subsEnabled ? state.newSubMode : "none"),
+        subtitle_source: "video",
+        subtitle_file: "",
+        subtitle_langs: subLangsStr,
+        subtitle_font_size: state.newSubFontSize,
+        embed_thumbnail: isSubsOnly ? false : $("chkThumb").checked,
+      };
+
+      closeNewModal();
+      const res = await api().start_batch_download(batchPayload);
+      if (res && res.ok) {
+        toast(t("batch_queued_toast", { n: res.count || parsed.totalValid }));
+      } else if (res && res.error) {
+        toast(localizeBackendText(res.error));
+      }
+      return;
+    }
+
+    const url = $("urlInput").value.trim();
     if (!/^https?:\/\//i.test(url)) {
       errEl.textContent = t("err_invalid_url");
       errEl.style.display = "block";
@@ -2859,6 +3304,78 @@
   }
 
   /* ---------------- Settings Modal ---------------- */
+  function setSettingsTab(tabId, animate = true) {
+    const valid = ["general", "network", "accounts", "about"];
+    const nextTab = valid.includes(tabId) ? tabId : "general";
+    state.settingsTab = nextTab;
+    const bar = $("settingsTabBar");
+    if (bar) {
+      bar.querySelectorAll(".seg-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tab === nextTab);
+      });
+    }
+    const modal = $("settingsModal");
+    if (modal) {
+      modal.querySelectorAll(".settings-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.dataset.tab === nextTab);
+      });
+      const body = modal.querySelector(".settings-modal-body");
+      if (body) body.scrollTop = 0;
+    }
+    if (bar) syncSegmentedSlider(bar, animate);
+  }
+
+  function syncAppearancePickerUI(themeChoice, accentChoice) {
+    const validTheme = ["light", "dark", "system"].includes(themeChoice) ? themeChoice : "light";
+    const validAccent = VALID_ACCENTS.includes(accentChoice) ? accentChoice : "amber";
+    document.querySelectorAll("#themeCardGroup .theme-card").forEach((card) => {
+      card.classList.toggle("active", card.dataset.themeChoice === validTheme);
+    });
+    document.querySelectorAll("#accentSwatchGroup .accent-swatch").forEach((sw) => {
+      sw.classList.toggle("active", sw.dataset.accentChoice === validAccent);
+    });
+  }
+
+  function refreshSettingsEngineRows() {
+    const eng = state.engine || {};
+    const setRow = (dotId, verId, pillId, ok, verText, showMissingPill) => {
+      const dot = $(dotId);
+      if (dot) dot.className = "dot " + (ok ? "dot-green" : "dot-orange");
+      const ver = $(verId);
+      if (ver) {
+        ver.textContent = verText;
+        ver.title = verText;
+      }
+      const pill = $(pillId);
+      if (pill) {
+        if (ok) {
+          pill.style.display = "inline-flex";
+          pill.className = "ready-pill";
+          pill.innerHTML = `<span class="ready-check">✓</span><span>${escapeHtml(t("engine_ready"))}</span>`;
+        } else if (showMissingPill) {
+          pill.style.display = "inline-flex";
+          pill.className = "ready-pill missing";
+          pill.innerHTML = `<span>${escapeHtml(t("engine_missing"))}</span>`;
+        } else {
+          pill.style.display = "none";
+        }
+      }
+    };
+
+    const ytVer = eng.ytdlp_ver || "--";
+    setRow("ytdlpDot", "ytdlpVerText", "ytdlpStatusPill", Boolean(ytVer && ytVer !== "--" && ytVer !== "Not installed"), ytVer, true);
+    setRow("ffmpegDot", "ffmpegVerText", "ffmpegStatusPill", !!eng.ffmpeg_ok, eng.ffmpeg_ok ? (eng.ffmpeg_ver || "Ready") : t("engine_missing"), false);
+    setRow("aria2Dot", "aria2VerText", "aria2StatusPill", !!eng.aria2_ok, eng.aria2_ok ? (eng.aria2_ver || "Ready") : t("engine_missing"), true);
+    setRow("jsRuntimeDot", "jsRuntimeVerText", "jsRuntimeStatusPill", !!eng.js_ok, eng.js_ok ? (eng.js_ver || "Ready") : t("engine_missing"), false);
+
+    if ($("installFfmpegSettingsBtn")) {
+      $("installFfmpegSettingsBtn").style.display = eng.ffmpeg_ok ? "none" : "inline-flex";
+    }
+    if ($("installDenoSettingsBtn")) {
+      $("installDenoSettingsBtn").style.display = eng.js_ok ? "none" : "inline-flex";
+    }
+  }
+
   function refreshSettingsAuthAndProxyUI() {
     const signed = !!state.engine.signed_in;
     $("ytAuthDot").className = "dot " + (signed ? "dot-green" : "dot-muted");
@@ -2872,10 +3389,20 @@
     $("setProxyStatus").textContent = pxOn
       ? t("proxy_active_lbl", { lbl: state.engine.proxy_label })
       : t("proxy_direct_lbl");
+
+    const aboutDot = $("settingsAboutDot");
+    if (aboutDot) {
+      aboutDot.style.display = (!state.engine.ffmpeg_ok || !state.engine.js_ok) ? "inline-block" : "none";
+    }
+    refreshSettingsEngineRows();
   }
 
-  function openSettingsModal() {
+  function openSettingsModal(initialTab = "general") {
     if (!state.settings) return;
+    state.settingsDraftTheme = state.settings.theme || "light";
+    state.settingsDraftAccent = VALID_ACCENTS.includes(state.settings.accent_color) ? state.settings.accent_color : "amber";
+    syncAppearancePickerUI(state.settingsDraftTheme, state.settingsDraftAccent);
+
     refreshSettingsAuthAndProxyUI();
     $("setProxyMode").value = state.settings.proxy_mode || "system";
     $("setCustomProxy").value = state.settings.custom_proxy || "";
@@ -2898,29 +3425,26 @@
     $("appVerText").textContent = `MediaDrop v${state.engine.app_version || "1.0.0"}`;
     $("appUpdateStatusText").style.display = "none";
     $("openAppUpdateBtn").style.display = "none";
-    $("ytdlpVerText").textContent = `yt-dlp: ${state.engine.ytdlp_ver || "--"}`;
-    $("aria2VerText").textContent = `Aria2c Turbo: ${state.engine.aria2_ok ? state.engine.aria2_ver : "Not found"}`;
-    $("ffmpegVerText").textContent = `FFmpeg: ${state.engine.ffmpeg_ok ? state.engine.ffmpeg_ver : "Not found"}`;
-    if ($("jsRuntimeVerText")) {
-      $("jsRuntimeVerText").textContent = `JS Runtime: ${state.engine.js_ok ? state.engine.js_ver : "Not found (install Deno for full YouTube formats)"}`;
-    }
-    if ($("installFfmpegSettingsBtn")) {
-      $("installFfmpegSettingsBtn").style.display = state.engine.ffmpeg_ok ? "none" : "inline-flex";
-    }
-    if ($("installDenoSettingsBtn")) {
-      $("installDenoSettingsBtn").style.display = state.engine.js_ok ? "none" : "inline-flex";
-    }
+    refreshSettingsEngineRows();
     $("updateStatusText").style.display = "none";
+    setSettingsTab(initialTab, false);
     $("settingsModal").classList.add("open");
+    requestAnimationFrame(() => syncSegmentedSlider($("settingsTabBar"), false));
   }
 
-  function closeSettingsModal() {
+  function closeSettingsModal(revertPreview = true) {
     $("settingsModal").classList.remove("open");
+    if (revertPreview && state.settings) {
+      applyAccentColor(state.settings.accent_color || "amber");
+      applyTheme(state.settings.theme || "light", false);
+    }
   }
 
   async function saveSettingsFromModal() {
     if (!api()) return;
     const patch = {
+      theme: state.settingsDraftTheme || "light",
+      accent_color: state.settingsDraftAccent || "amber",
       proxy_mode: $("setProxyMode").value,
       custom_proxy: $("setCustomProxy").value.trim(),
       cookies_source: $("cookieSourceSelect").value,
@@ -2935,7 +3459,8 @@
       subtitle_langs: $("setSubLangs").value.trim() || "en",
       subtitle_font_size: $("setSubFontSize").value || "medium",
     };
-    closeSettingsModal();
+    if (state.settings) Object.assign(state.settings, patch);
+    closeSettingsModal(false);
     await api().update_settings(patch);
     toast(t("settings_saved"));
   }
@@ -2972,26 +3497,7 @@
     $("resetFilterBtn").onclick = () => {
       state.activeFilter = "all";
       state.searchQuery = "";
-      $("searchInput").value = "";
-      $("searchClear").style.display = "none";
-      $("searchKbd").style.display = "inline-block";
       renderAll();
-    };
-
-    $("searchInput").oninput = (e) => {
-      state.searchQuery = e.target.value.trim().toLowerCase();
-      $("searchClear").style.display = state.searchQuery ? "block" : "none";
-      $("searchKbd").style.display = state.searchQuery ? "none" : "inline-block";
-      renderList();
-    };
-
-    $("searchClear").onclick = () => {
-      $("searchInput").value = "";
-      state.searchQuery = "";
-      $("searchClear").style.display = "none";
-      $("searchKbd").style.display = "inline-block";
-      renderList();
-      $("searchInput").focus();
     };
 
     $("clearDoneBtn").onclick = () => api() && api().clear_completed();
@@ -3004,9 +3510,12 @@
       if (api()) api().update_settings({ language: next });
       toast(t("lang_switched_toast"));
     };
-    $("statusPill").onclick = () => openSettingsModal();
+    $("statusPill").onclick = () => openSettingsModal(state.engine && !state.engine.ffmpeg_ok ? "about" : "network");
     $("openFolderBtn").onclick = () => api() && api().open_default_folder();
     $("newDownloadBtn").onclick = () => openNewModal();
+    $("settingsTabBar").querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.onclick = () => setSettingsTab(btn.dataset.tab, true);
+    });
 
     const startFfmpegInstall = async () => {
       if (!api()) return;
@@ -3058,11 +3567,64 @@
       if (api()) api().update_settings({ speed_unit: "Mbps" });
     };
     $("themeBtn").onclick = () => {
-      const next = state.settings && state.settings.theme === "dark" ? "light" : "dark";
+      const next = resolveEffectiveTheme(state.settings && state.settings.theme) === "dark" ? "light" : "dark";
       if (state.settings) state.settings.theme = next;
+      state.settingsDraftTheme = next;
       applyTheme(next, true, $("themeBtn"));
       if (api()) api().update_settings({ theme: next });
     };
+
+    if (window.matchMedia) {
+      const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
+      const onSysThemeChange = () => {
+        if (state.settings && state.settings.theme === "system") {
+          applyTheme("system", true);
+          if (api()) api().update_settings({ theme: "system" });
+        }
+      };
+      if (typeof darkMQ.addEventListener === "function") darkMQ.addEventListener("change", onSysThemeChange);
+    }
+
+    document.querySelectorAll("#themeCardGroup .theme-card").forEach((card) => {
+      card.onclick = () => {
+        const choice = card.dataset.themeChoice || "light";
+        state.settingsDraftTheme = choice;
+        syncAppearancePickerUI(choice, state.settingsDraftAccent);
+        applyTheme(choice, true);
+      };
+    });
+
+    document.querySelectorAll("#accentSwatchGroup .accent-swatch").forEach((sw) => {
+      sw.onclick = () => {
+        const choice = sw.dataset.accentChoice || "amber";
+        state.settingsDraftAccent = choice;
+        syncAppearancePickerUI(state.settingsDraftTheme, choice);
+        applyAccentColor(choice);
+      };
+    });
+
+    const restoreBtn = $("restoreDefaultsBtn");
+    if (restoreBtn) {
+      restoreBtn.onclick = () => {
+        state.settingsDraftTheme = "light";
+        state.settingsDraftAccent = "amber";
+        syncAppearancePickerUI("light", "amber");
+        applyAccentColor("amber");
+        applyTheme("light", true);
+        $("setProxyMode").value = "system";
+        $("setCustomProxy").value = "";
+        $("customProxyRow").style.display = "none";
+        $("setTurboConns").value = "8";
+        $("setForceIpv4").checked = true;
+        if ($("setSlowMode")) $("setSlowMode").checked = false;
+        $("setSlowLimit").value = "2.0";
+        $("setConcurrent").value = "2";
+        $("setAutoResume").checked = false;
+        $("setSubLangs").value = "en";
+        $("setSubFontSize").value = "medium";
+        toast(t("defaults_restored_toast"));
+      };
+    }
     $("settingsBtn").onclick = () => openSettingsModal();
 
     // New Download Modal
@@ -3073,6 +3635,53 @@
     $("modeVideoBtn").onclick = () => setNewMode("video", true);
     $("modeAudioBtn").onclick = () => setNewMode("audio", true);
     $("modeSubsBtn").onclick = () => setNewMode("subtitles", true);
+    if ($("inputModeSingleBtn")) $("inputModeSingleBtn").onclick = () => setNewInputMode("single", true);
+    if ($("inputModeBatchBtn")) $("inputModeBatchBtn").onclick = () => setNewInputMode("batch", true);
+    if ($("batchUrlInput")) {
+      $("batchUrlInput").oninput = () => {
+        $("newModalError").style.display = "none";
+        renderBatchSummaryUI();
+      };
+      $("batchUrlInput").onkeydown = (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          submitNewDownload();
+        }
+      };
+    }
+    if ($("batchImportTxtBtn")) {
+      $("batchImportTxtBtn").onclick = async () => {
+        if (!api()) return;
+        const res = await api().pick_batch_links_file();
+        if (!res || res.cancelled) return;
+        if (!res.ok) {
+          toast(localizeBackendText(res.error || "Could not read selected file."));
+          return;
+        }
+        if (!res.total_valid || !Array.isArray(res.urls) || res.urls.length === 0) {
+          toast(t("batch_file_no_links", { name: res.filename || "file" }));
+          return;
+        }
+        appendTextToBatch(res.urls.join("\n"));
+        toast(t("batch_loaded_file", { n: res.total_valid, name: res.filename || "file" }));
+      };
+    }
+    if ($("batchPasteBtn")) {
+      $("batchPasteBtn").onclick = async () => {
+        let clip = "";
+        try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
+        if (!clip && api()) clip = (await api().read_clipboard()) || "";
+        if (clip && clip.trim()) appendTextToBatch(clip);
+      };
+    }
+    if ($("batchClearBtn")) {
+      $("batchClearBtn").onclick = () => {
+        $("batchUrlInput").value = "";
+        $("newModalError").style.display = "none";
+        renderBatchSummaryUI();
+        $("batchUrlInput").focus();
+      };
+    }
     $("formatSelect").onchange = () => {
       saveCurrentTabPrefs();
       populateQualityOptions($("qualitySelect").value);
@@ -3208,7 +3817,17 @@
         syncNewModalExpansion();
       }
     };
-    $("urlInput").onpaste = () => {
+    $("urlInput").onpaste = (e) => {
+      const pasted = (e.clipboardData && e.clipboardData.getData("text")) || "";
+      if (hasMultipleUrls(pasted)) {
+        e.preventDefault();
+        clearTimeout(debounceTimer);
+        $("urlInput").value = "";
+        setNewInputMode("batch", true);
+        appendTextToBatch(pasted);
+        toast(t("batch_auto_switched", { n: parseBatchUrls(pasted).totalValid }));
+        return;
+      }
       $("newModalError").style.display = "none";
       state.wantPlaylist = null;
       clearTimeout(debounceTimer);
@@ -3237,6 +3856,12 @@
       if (!clip && api()) clip = (await api().read_clipboard()) || "";
       clip = clip.trim();
       if (clip) {
+        if (hasMultipleUrls(clip)) {
+          setNewInputMode("batch", true);
+          appendTextToBatch(clip);
+          toast(t("batch_auto_switched", { n: parseBatchUrls(clip).totalValid }));
+          return;
+        }
         state.wantPlaylist = null;
         $("urlInput").value = clip;
         syncNewModalExpansion();
@@ -3309,6 +3934,7 @@
 
     $("inlineSigninBtn").onclick = async () => {
       if (!api()) return;
+      if (!(await askYoutubeSigninNotice())) return;
       $("inlineSigninBtn").disabled = true;
       $("inlineSigninBtn").textContent = t("opening_yt");
       const res = await api().youtube_signin(false);
@@ -3367,6 +3993,7 @@
 
     const handleSettingsAuth = async (refresh) => {
       if (!api()) return;
+      if (!(await askYoutubeSigninNotice())) return;
       const btn = refresh ? $("ytRefreshBtn") : $("ytSigninBtn");
       const oldTxt = btn.textContent;
       btn.disabled = true;
@@ -3464,9 +4091,19 @@
       }
     };
 
-    // Global Keyboard Shortcuts (use e.code so Ctrl+N/F/V work on BOTH English & Persian keyboard layouts!)
+    // YouTube Sign-In Privacy Notice Modal
+    $("closeYtPrivacyModal").onclick = () => closeYtPrivacyModal(false);
+    $("cancelYtPrivacyBtn").onclick = () => closeYtPrivacyModal(false);
+    $("continueYtPrivacyBtn").onclick = () => closeYtPrivacyModal(true);
+    $("ytPrivacyModal").onclick = (e) => { if (e.target === $("ytPrivacyModal")) closeYtPrivacyModal(false); };
+
+    // Global Keyboard Shortcuts (use e.code so Ctrl+N/V work on BOTH English & Persian keyboard layouts!)
     document.addEventListener("keydown", async (e) => {
       if (e.key === "Escape") {
+        if ($("ytPrivacyModal").classList.contains("open")) {
+          closeYtPrivacyModal(false);
+          return;
+        }
         closeNewModal();
         closeSettingsModal();
         closeAttachSubModal();
@@ -3482,12 +4119,6 @@
         openNewModal();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && (e.code === "KeyF" || keyLow === "f")) {
-        e.preventDefault();
-        $("searchInput").focus();
-        $("searchInput").select();
-        return;
-      }
       if ((e.ctrlKey || e.metaKey) && (e.code === "KeyV" || keyLow === "v")) {
         const tag = (document.activeElement && document.activeElement.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -3495,19 +4126,93 @@
         try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
         if (!clip && api()) clip = (await api().read_clipboard()) || "";
         clip = clip.trim();
-        if (/^https?:\/\//i.test(clip)) {
+        const parsed = parseBatchUrls(clip);
+        if (parsed.totalValid > 0) {
           e.preventDefault();
-          openNewModal(clip);
+          openNewModal(clip, parsed.totalValid > 1 ? "batch" : "single");
         }
       }
     });
 
-    document.addEventListener("dragover", (e) => e.preventDefault());
-    document.addEventListener("drop", (e) => {
+    let dragDepth = 0;
+    const dropOverlay = $("dropOverlay");
+    const hideDropOverlay = () => {
+      dragDepth = 0;
+      if (dropOverlay) dropOverlay.classList.remove("visible");
+    };
+    document.addEventListener("dragenter", (e) => {
       e.preventDefault();
-      const text = (e.dataTransfer && e.dataTransfer.getData("text")) || "";
-      if (/^https?:\/\//i.test(text.trim())) {
-        openNewModal(text.trim());
+      dragDepth++;
+      if (dropOverlay) dropOverlay.classList.add("visible");
+    });
+    document.addEventListener("dragleave", (e) => {
+      dragDepth--;
+      if (dragDepth <= 0) hideDropOverlay();
+    });
+    document.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    });
+    document.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      hideDropOverlay();
+      const dt = e.dataTransfer;
+      if (!dt) return;
+
+      if (dt.files && dt.files.length > 0) {
+        const txtFiles = Array.from(dt.files).filter((f) => {
+          const nm = (f.name || "").toLowerCase();
+          return nm.endsWith(".txt") || (f.type || "").toLowerCase() === "text/plain";
+        });
+        if (txtFiles.length === 0) {
+          toast(t("batch_drop_txt_only"));
+          return;
+        }
+        const collected = [];
+        let sawTooLarge = false;
+        for (const f of txtFiles) {
+          if (f.size > MAX_BATCH_FILE_BYTES) {
+            sawTooLarge = true;
+            continue;
+          }
+          try {
+            const txt = await f.text();
+            if (txt.includes("\u0000")) continue;
+            const parsed = parseBatchUrls(txt);
+            if (parsed.urls.length > 0) collected.push(...parsed.urls);
+          } catch (_) {}
+        }
+        const deduped = parseBatchUrls(collected.join("\n"));
+        const fileLabel = txtFiles.length === 1 ? txtFiles[0].name : `${txtFiles.length} files`;
+        if (deduped.totalValid === 0) {
+          toast(sawTooLarge ? t("batch_file_too_large") : t("batch_file_no_links", { name: fileLabel }));
+          return;
+        }
+        if ($("newModal").classList.contains("open")) {
+          setNewInputMode("batch", true);
+          appendTextToBatch(deduped.urls.join("\n"));
+        } else {
+          openNewModal(deduped.urls.join("\n"), "batch");
+        }
+        toast(t("batch_loaded_file", { n: deduped.totalValid, name: fileLabel }));
+        return;
+      }
+
+      const text = dt.getData("text") || "";
+      const parsed = parseBatchUrls(text);
+      if (parsed.totalValid > 1) {
+        if ($("newModal").classList.contains("open")) {
+          setNewInputMode("batch", true);
+          appendTextToBatch(text);
+        } else {
+          openNewModal(text, "batch");
+        }
+      } else if (parsed.totalValid === 1) {
+        if ($("newModal").classList.contains("open") && state.newInputMode === "batch") {
+          appendTextToBatch(parsed.urls[0]);
+        } else {
+          openNewModal(parsed.urls[0], "single");
+        }
       }
     });
 
@@ -3618,7 +4323,11 @@
       if (btn) { btn.disabled = true; btn.textContent = t("extracting_deno"); }
     } else if (ev.state === "done") {
       if (btn) { btn.disabled = false; btn.textContent = t("install_deno_short"); btn.style.display = "none"; }
-      if ($("jsRuntimeVerText")) $("jsRuntimeVerText").textContent = `JS Runtime: ${ev.detail || "Deno"}`;
+      if (state.engine) {
+        state.engine.js_ok = true;
+        state.engine.js_ver = ev.detail || "Deno";
+      }
+      refreshSettingsEngineRows();
       if (stText && $("settingsModal").classList.contains("open")) {
         stText.style.display = "block";
         stText.textContent = t("deno_installed_toast");
@@ -3640,6 +4349,9 @@
     if (snapshot.engine) state.engine = snapshot.engine;
     if (snapshot.items) state.items = snapshot.items.map(reconcilePendingItem);
     renderAll();
+    if ($("settingsModal").classList.contains("open")) {
+      refreshSettingsAuthAndProxyUI();
+    }
   };
 
   window.__onItemPatch = (itemPayload, enginePayload) => {

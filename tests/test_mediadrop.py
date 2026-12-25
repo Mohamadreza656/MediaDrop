@@ -1639,6 +1639,155 @@ class TestMediaDropCore(unittest.TestCase):
                 self.assertFalse(t_unique.exists(), "Orphan thumbnail must be deleted")
                 self.assertNotIn(str(t_unique), ctrl._thumb_cache)
 
+    def test_theme_system_and_accent_color_settings_persistence(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.json"
+            cfg = AppSettings(theme="system", accent_color="purple")
+            save_settings(cfg, cfg_path)
+            loaded = load_settings(cfg_path)
+            self.assertEqual(loaded.theme, "system")
+            self.assertEqual(loaded.accent_color, "purple")
+
+            # Invalid theme / accent must safely fall back to defaults
+            bad = AppSettings(theme="neon", accent_color="magenta")
+            self.assertEqual(bad.theme, "light")
+            self.assertEqual(bad.accent_color, "amber")
+
+    def test_batch_url_parsing_txt_import_and_batch_queue(self) -> None:
+        raw_text = (
+            "\ufeff# My download list\r\n"
+            "// another comment\r\n"
+            "   \r\n"
+            "1. https://www.youtube.com/watch?v=dQw4w9WgXcQ\r\n"
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ\r\n"
+            "Two links https://youtu.be/abc12345678, https://instagram.com/reel/XYZ987/.\r\n"
+            "javascript:alert(1)\r\n"
+            "file:///C:/Windows/win.ini\r\n"
+            "not a link at all\r\n"
+        )
+        parsed = app_mod.parse_batch_urls(raw_text)
+        self.assertEqual(
+            parsed["urls"],
+            [
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://youtu.be/abc12345678",
+                "https://instagram.com/reel/XYZ987/",
+            ],
+        )
+        self.assertEqual(parsed["total_valid"], 3)
+        self.assertEqual(parsed["duplicate_count"], 1)
+        self.assertEqual(parsed["invalid_count"], 3)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # UTF-8-SIG file
+            utf8_txt = td_path / "links_utf8.txt"
+            utf8_txt.write_text("\ufeff# list\nhttps://example.com/a.mp4\nhttps://example.com/b.mp4\n", encoding="utf-8")
+            r_utf8 = app_mod.read_batch_links_file(utf8_txt)
+            self.assertTrue(r_utf8["ok"])
+            self.assertEqual(r_utf8["filename"], "links_utf8.txt")
+            self.assertEqual(r_utf8["total_valid"], 2)
+
+            # Legacy Windows-1256 (CP1256) file
+            cp_txt = td_path / "links_fa.txt"
+            cp_txt.write_bytes("# \u0644\u064a\u0633\u062a \u0641\u0627\u0631\u0633\u064a\r\nhttps://example.com/fa.mp4\r\n".encode("cp1256"))
+            r_cp = app_mod.read_batch_links_file(cp_txt)
+            self.assertTrue(r_cp["ok"])
+            self.assertEqual(r_cp["urls"], ["https://example.com/fa.mp4"])
+
+            # Binary NUL file rejected
+            bin_file = td_path / "fake.txt"
+            bin_file.write_bytes(b"https://example.com/a\x00\x01\x02")
+            self.assertFalse(app_mod.read_batch_links_file(bin_file)["ok"])
+
+            # Over-size (>2 MB) rejected
+            big_file = td_path / "big.txt"
+            big_file.write_bytes(b"a" * (app_mod.MAX_BATCH_FILE_BYTES + 10))
+            self.assertFalse(app_mod.read_batch_links_file(big_file)["ok"])
+
+            # Missing file rejected
+            self.assertFalse(app_mod.read_batch_links_file(td_path / "missing.txt")["ok"])
+
+            # Controller start_batch_download checks (isolated, zero real config writes)
+            ctrl = object.__new__(app_mod.MediaDropController)
+            ctrl._window = None
+            ctrl._settings = AppSettings(download_dir=str(td_path))
+            ctrl._store = HistoryStore(path=td_path / "history.json")
+            ctrl._ffmpeg_ok, ctrl._ffmpeg_ver = True, "ok"
+            ctrl._aria2_ok, ctrl._aria2_ver = True, "ok"
+            ctrl._js_ok, ctrl._js_ver = True, "ok"
+            ctrl._ytdlp_ver = "ok"
+            ctrl._queue_lock = threading.RLock()
+            ctrl._cache_lock = threading.Lock()
+            ctrl._active_controls = {}
+            ctrl._active_threads = {}
+            ctrl._thumb_cache = {}
+            ctrl._closing = False
+            ctrl._push_lock = threading.Lock()
+            ctrl._taskbar = mock.MagicMock()
+
+            with mock.patch.object(app_mod, "save_settings") as save_mock, mock.patch.object(
+                ctrl, "_kick_queue"
+            ) as kick_mock:
+                bad_empty = ctrl.start_batch_download({"raw_text": "javascript:alert(1)\nfile:///C:/x"})
+                self.assertFalse(bad_empty["ok"])
+                save_mock.assert_not_called()
+                kick_mock.assert_not_called()
+
+                too_many_urls = [f"https://example.com/v/{i}" for i in range(app_mod.MAX_BATCH_URLS + 1)]
+                bad_max = ctrl.start_batch_download({"urls": too_many_urls})
+                self.assertFalse(bad_max["ok"])
+                save_mock.assert_not_called()
+                kick_mock.assert_not_called()
+
+                batch_urls = [
+                    "https://www.youtube.com/watch?v=11111111111",
+                    "https://www.youtube.com/watch?v=22222222222&list=PLabc",
+                    "https://www.youtube.com/playlist?list=PLxyz",
+                    "https://www.youtube.com/watch?v=11111111111",  # dup
+                ]
+                with mock.patch.object(ctrl._store, "_save_locked", wraps=ctrl._store._save_locked) as save_hist:
+                    ok_res = ctrl.start_batch_download(
+                        {
+                            "urls": batch_urls,
+                            "mode": "video",
+                            "format": "mkv",
+                            "quality": "720p",
+                            "subtitles": True,
+                            "subtitle_mode": "soft",
+                            "subtitle_source": "local",
+                            "subtitle_file": str(utf8_txt),
+                            "subtitle_langs": "fa,en",
+                        }
+                    )
+                self.assertTrue(ok_res["ok"])
+                self.assertEqual(ok_res["count"], 3)
+                self.assertEqual(ok_res["duplicate_count"], 1)
+                self.assertEqual(save_mock.call_count, 1)
+                self.assertEqual(save_hist.call_count, 1)
+                kick_mock.assert_called_once()
+
+                fifo_items = list(reversed(ctrl._store.all()))
+                self.assertEqual(
+                    [it.url for it in fifo_items],
+                    [
+                        "https://www.youtube.com/watch?v=11111111111",
+                        "https://www.youtube.com/watch?v=22222222222&list=PLabc",
+                        "https://www.youtube.com/playlist?list=PLxyz",
+                    ],
+                )
+                self.assertFalse(fifo_items[0].is_playlist)
+                self.assertFalse(fifo_items[1].is_playlist)
+                self.assertTrue(fifo_items[2].is_playlist)
+                for it in fifo_items:
+                    self.assertEqual(it.subtitle_source, "video")
+                    self.assertEqual(it.subtitle_file, "")
+                    self.assertEqual(it.custom_filename, "")
+                    self.assertEqual(it.format, "mkv")
+                    self.assertEqual(it.quality, "720p")
+                    self.assertEqual(it.status, "queued")
+
 
 if __name__ == "__main__":
     unittest.main()

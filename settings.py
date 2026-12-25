@@ -60,7 +60,8 @@ def default_download_dir() -> str:
 @dataclass
 class AppSettings:
     download_dir: str = ""
-    theme: str = "light"  # "light" | "dark"
+    theme: str = "light"  # "light" | "dark" | "system"
+    accent_color: str = "amber"  # "amber" | "slate" | "blue" | "green" | "purple" | "rose" | "teal"
     language: str = "en"  # "en" | "fa"
     speed_unit: str = "MB/s"  # "MB/s" | "Mbps"
     turbo_mode: bool = True  # Use aria2c multi-connection + dual-stream parallel engine
@@ -91,8 +92,10 @@ class AppSettings:
     def __post_init__(self) -> None:
         if not self.download_dir:
             self.download_dir = default_download_dir()
-        if self.theme not in ("light", "dark"):
+        if self.theme not in ("light", "dark", "system"):
             self.theme = "light"
+        if self.accent_color not in ("amber", "slate", "blue", "green", "purple", "rose", "teal"):
+            self.accent_color = "amber"
         if self.language not in ("en", "fa"):
             self.language = "en"
         if self.speed_unit not in ("MB/s", "Mbps"):

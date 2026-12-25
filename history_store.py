@@ -161,6 +161,14 @@ class HistoryStore:
             self._items.insert(0, item)
             self._save_locked()
 
+    def add_many(self, items: list[DownloadItem]) -> None:
+        if not items:
+            return
+        with self._lock:
+            for item in items:
+                self._items.insert(0, item)
+            self._save_locked()
+
     def remove(self, item_id: str) -> bool:
         with self._lock:
             before = len(self._items)

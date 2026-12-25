@@ -245,6 +245,80 @@ def open_in_explorer(path: str, play_file: bool = False) -> None:
         pass
 
 
+MAX_BATCH_FILE_BYTES = 2 * 1024 * 1024
+MAX_BATCH_URLS = 500
+_URL_EXTRACT_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
+_VALID_HTTP_URL_RE = re.compile(
+    r"^https?://(?:localhost(?::\d+)?|[^\s/]+\.[^\s/]+)(?:[/?#]\S*)?$",
+    re.IGNORECASE,
+)
+_PURE_PLAYLIST_URL_RE = re.compile(r"/playlist(?:\?|$)", re.IGNORECASE)
+
+
+def parse_batch_urls(raw_text: str) -> dict[str, Any]:
+    """Parse pasted text or .txt content into deduplicated valid HTTP(S) URLs."""
+    normalized = str(raw_text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    urls: list[str] = []
+    seen: set[str] = set()
+    duplicate_count = 0
+    invalid_count = 0
+
+    for raw_line in normalized.split("\n"):
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith("//"):
+            continue
+        if _VALID_HTTP_URL_RE.match(line):
+            candidates = [line]
+        else:
+            candidates = []
+            for m in _URL_EXTRACT_RE.findall(line):
+                cleaned = m.rstrip(".,;)>]'\"")
+                if _VALID_HTTP_URL_RE.match(cleaned):
+                    candidates.append(cleaned)
+        if not candidates:
+            invalid_count += 1
+            continue
+        for cand in candidates:
+            if cand in seen:
+                duplicate_count += 1
+            else:
+                seen.add(cand)
+                urls.append(cand)
+
+    return {
+        "urls": urls,
+        "total_valid": len(urls),
+        "duplicate_count": duplicate_count,
+        "invalid_count": invalid_count,
+    }
+
+
+def read_batch_links_file(file_path: str | Path) -> dict[str, Any]:
+    """Safely read and parse a plain text (.txt) file containing download links."""
+    p = Path(file_path)
+    if not p.is_file():
+        return {"ok": False, "error": "Selected file was not found."}
+    try:
+        if p.stat().st_size > MAX_BATCH_FILE_BYTES:
+            return {"ok": False, "error": "File is too large (max 2 MB)."}
+        raw = p.read_bytes()
+    except Exception:
+        return {"ok": False, "error": "Could not read selected file."}
+    if b"\x00" in raw:
+        return {"ok": False, "error": "Please choose a plain text (.txt) file."}
+
+    text = ""
+    for enc in ("utf-8-sig", "cp1256", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+
+    parsed = parse_batch_urls(text)
+    return {"ok": True, "filename": p.name, "text": text, **parsed}
+
+
 class MediaDropController:
     """Python backend exposed to the 60fps WebView2 frontend via pywebview js_api."""
 
@@ -292,7 +366,7 @@ class MediaDropController:
     def _attach_taskbar(self, hwnd: int) -> None:
         if hwnd:
             self._hwnd = hwnd
-            apply_win32_dark_titlebar(hwnd, self._settings.theme == "dark")
+            apply_win32_dark_titlebar(hwnd, _effective_is_dark(self._settings.theme))
             self._taskbar.attach(hwnd)
             self._sync_taskbar_progress()
 
@@ -479,6 +553,28 @@ class MediaDropController:
         except Exception:
             pass
         return ""
+
+    def pick_batch_links_file(self) -> dict[str, Any]:
+        if not self._window:
+            return {"ok": False, "cancelled": True}
+        start_dir = self._settings.download_dir
+        if not os.path.isdir(start_dir):
+            start_dir = os.path.expanduser("~")
+        try:
+            res = self._window.create_file_dialog(
+                webview.FileDialog.OPEN,
+                directory=start_dir,
+                file_types=("Text files (*.txt)", "All files (*.*)"),
+            )
+            if not res:
+                return {"ok": False, "cancelled": True}
+            picked = str(res[0]) if isinstance(res, (list, tuple)) else str(res)
+            if not picked:
+                return {"ok": False, "cancelled": True}
+            return read_batch_links_file(picked)
+        except Exception as exc:
+            logger.warning("Failed to pick/read batch links file: %s", exc)
+            return {"ok": False, "error": "Could not read selected file."}
 
     def fetch_video_subtitles(self, url: str) -> dict[str, Any]:
         """Fetch available subtitle languages for a video URL (used in Attach Subtitle modal)."""
@@ -725,12 +821,12 @@ class MediaDropController:
 
         # Sync native Windows titlebar dark/light chrome instantaneously (<1ms)
         if "theme" in patch and self._hwnd:
-            apply_win32_dark_titlebar(self._hwnd, self._settings.theme == "dark")
+            apply_win32_dark_titlebar(self._hwnd, _effective_is_dark(self._settings.theme))
 
         # Fast-path for pure visual toggles: avoid spawning ffmpeg/aria2 subprocesses or interrupting the 60fps theme transition!
-        fast_ui_keys = {"theme", "language", "speed_unit", "turbo_mode", "slow_mode"}
+        fast_ui_keys = {"theme", "accent_color", "language", "speed_unit", "turbo_mode", "slow_mode"}
         if patch and set(patch.keys()).issubset(fast_ui_keys):
-            if set(patch.keys()) == {"theme"}:
+            if set(patch.keys()).issubset({"theme", "accent_color"}):
                 return {"ok": True}
             self._push_full_state()
             return {"ok": True}
@@ -1346,6 +1442,114 @@ class MediaDropController:
         self._kick_queue()
         return {"ok": True, "id": item.id}
 
+    def start_batch_download(self, payload: dict[str, Any]) -> dict[str, Any]:
+        payload = payload or {}
+        if isinstance(payload.get("urls"), list):
+            raw_input = "\n".join(str(x or "") for x in payload["urls"])
+        else:
+            raw_input = str(payload.get("raw_text") or "")
+
+        parsed = parse_batch_urls(raw_input)
+        urls = parsed["urls"]
+        if not urls:
+            return {"ok": False, "error": "Please enter at least one valid http:// or https:// link."}
+        if len(urls) > MAX_BATCH_URLS:
+            return {"ok": False, "error": f"Too many links in one batch (maximum {MAX_BATCH_URLS})."}
+
+        mode = str(payload.get("mode") or "video").lower()
+        if mode not in ("video", "audio", "subtitles"):
+            mode = "video"
+        default_fmt = "srt" if mode == "subtitles" else ("mp3" if mode == "audio" else "mp4")
+        default_qual = "SUBS" if mode == "subtitles" else ("320k" if mode == "audio" else "1080p")
+        fmt = str(payload.get("format") or default_fmt).lower()
+        if fmt not in {"mp4", "mkv", "webm", "mp3", "m4a", "flac", "wav", "opus", "srt", "vtt", "ass"}:
+            fmt = default_fmt
+        qual = str(payload.get("quality") or default_qual)
+        save_dir = str(payload.get("save_dir") or "").strip() or self._settings.download_dir
+
+        if mode == "subtitles":
+            sub_mode = "separate"
+            sub_langs = str(payload.get("subtitle_langs") or "").strip() or self._settings.subtitle_langs
+            sub_font_size = self._settings.subtitle_font_size
+            has_subs = True
+            qual = sub_langs
+        else:
+            sub_mode = str(payload.get("subtitle_mode") or "").strip().lower()
+            if not sub_mode:
+                sub_mode = "separate" if payload.get("subtitles") else "none"
+            if mode == "audio" or sub_mode not in ("none", "soft", "hard", "separate"):
+                sub_mode = "none"
+            sub_langs = str(payload.get("subtitle_langs") or "").strip() or self._settings.subtitle_langs
+            sub_font_size = str(
+                payload.get("subtitle_font_size") or self._settings.subtitle_font_size or "medium"
+            ).strip().lower()
+            if sub_font_size not in ("small", "medium", "large"):
+                sub_font_size = "medium"
+            has_subs = sub_mode != "none"
+
+        # Remember user's preferred mode/format/quality & subtitle defaults once for the batch
+        if mode == "subtitles":
+            if fmt in ("srt", "vtt", "ass"):
+                self._settings.default_subtitle_format = fmt
+            if sub_langs:
+                self._settings.subtitle_langs = sub_langs
+        else:
+            self._settings.default_mode = mode
+            if mode == "audio":
+                self._settings.default_audio_format = fmt
+                self._settings.default_audio_quality = qual
+            else:
+                self._settings.default_video_format = fmt
+                self._settings.default_video_quality = qual
+                self._settings.subtitle_mode = sub_mode
+                self._settings.subtitle_font_size = sub_font_size
+                self._settings.subtitles = has_subs
+                if has_subs and sub_langs:
+                    self._settings.subtitle_langs = sub_langs
+        save_settings(self._settings)
+
+        embed_thumb = bool(payload.get("embed_thumbnail", mode == "audio")) if mode != "subtitles" else False
+        items: list[DownloadItem] = []
+        for url in urls:
+            is_pl = bool(_PURE_PLAYLIST_URL_RE.search(url) and re.search(r"[?&]list=", url, re.IGNORECASE))
+            items.append(
+                DownloadItem(
+                    url=url,
+                    title=url,
+                    custom_filename="",
+                    video_id=extract_youtube_video_id(url),
+                    mode=mode,
+                    format=fmt,
+                    quality=qual,
+                    save_dir=save_dir,
+                    is_playlist=is_pl,
+                    skip_existing=True,
+                    force_overwrite=False,
+                    subtitles=has_subs,
+                    subtitle_langs=sub_langs,
+                    subtitle_mode=sub_mode,
+                    subtitle_source="video",
+                    subtitle_file="",
+                    subtitle_font_size=sub_font_size,
+                    clip_start="",
+                    clip_end="",
+                    embed_thumbnail=embed_thumb,
+                    status="queued",
+                    status_detail="Waiting in queue...",
+                )
+            )
+
+        self._store.add_many(items)
+        self._push_full_state()
+        self._kick_queue()
+        return {
+            "ok": True,
+            "count": len(items),
+            "ids": [it.id for it in items],
+            "duplicate_count": parsed["duplicate_count"],
+            "invalid_count": parsed["invalid_count"],
+        }
+
     def pause_item(self, item_id: str) -> None:
         with self._queue_lock:
             item = self._store.get(item_id)
@@ -1935,6 +2139,32 @@ def get_win32_window_hwnd(window: webview.Window) -> int:
         return 0
 
 
+def is_windows_dark_theme() -> bool:
+    """Return True if Windows AppsUseLightTheme is set to Dark (0)."""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as k:
+            val, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
+            return int(val) == 0
+    except Exception:
+        return False
+
+
+def _effective_is_dark(theme: str) -> bool:
+    t = (theme or "light").strip().lower()
+    if t == "dark":
+        return True
+    if t == "system":
+        return is_windows_dark_theme()
+    return False
+
+
 def apply_win32_dark_titlebar(hwnd: int, is_dark: bool) -> None:
     """Sync native Windows 10/11 titlebar chrome with MediaDrop Light/Dark theme via DWM + Win10 immediate repaint."""
     if not hwnd:
@@ -2214,7 +2444,7 @@ def main() -> None:
         return
 
     controller = MediaDropController()
-    bg_color = "#111113" if controller._settings.theme == "dark" else "#FFFFFF"
+    bg_color = "#111113" if _effective_is_dark(controller._settings.theme) else "#FFFFFF"
 
     window = webview.create_window(
         title="MediaDrop",

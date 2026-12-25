@@ -22,15 +22,6 @@
         <div class="dropdown-menu" id="filterMenu"></div>
       </div>
 
-      <div class="search-wrap">
-        <div class="search-box">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="text" id="searchInput" placeholder="Search downloads" data-i18n-ph="search_placeholder" autocomplete="off" />
-          <button class="search-clear" id="searchClear" type="button" title="Clear search">✕</button>
-          <span class="kbd" id="searchKbd">Ctrl+F</span>
-        </div>
-      </div>
-
       <div class="topbar-right">
         <button class="btn btn-ghost clear-done-btn" id="clearDoneBtn" type="button" style="display:none;" title="Clear done">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
@@ -85,7 +76,7 @@
     <main class="main-area" id="mainArea">
       <div class="empty-state" id="emptyState">
         <div class="empty-title" id="emptyTitle">No downloads yet</div>
-        <div class="empty-sub" id="emptySub">Press Ctrl+V anywhere to paste a link, or click + New download.</div>
+        <div class="empty-sub" id="emptySub">Press Ctrl+V anywhere to paste link(s), drop a .txt file, or click + New download.</div>
         <button class="link-btn" id="resetFilterBtn" type="button" style="display:none;" data-i18n="show_all">Show all downloads</button>
       </div>
       <div class="download-list" id="downloadList"></div>
@@ -105,7 +96,7 @@
         dir="ltr"
         title="https://github.com/Mohamadreza656/MediaDrop"
       >
-        Made with <span class="credit-heart" aria-hidden="true">❤</span> by <span class="credit-name">MohamadReza</span>
+        Designed by MohamadReza
       </button>
 
       <div class="bottom-right">
@@ -137,12 +128,44 @@
         <button class="btn btn-icon btn-ghost" id="closeNewModal" type="button">✕</button>
       </div>
       <div class="modal-body new-modal-body" id="newModalBody">
-        <div class="link-input-block">
+        <div class="segmented new-input-mode-seg" id="newInputModeSeg">
+          <button class="seg-btn active" id="inputModeSingleBtn" data-val="single" type="button">
+            <svg class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span data-i18n="input_single">Single link</span>
+          </button>
+          <button class="seg-btn" id="inputModeBatchBtn" data-val="batch" type="button">
+            <svg class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span data-i18n="input_batch">Batch / List</span>
+          </button>
+        </div>
+
+        <div class="link-input-block" id="singleInputBlock">
           <label class="field-label" data-i18n="media_link">Media or playlist link</label>
           <div class="input-row">
             <input type="text" class="text-input ltr-input" id="urlInput" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
             <button class="btn" id="pasteUrlBtn" type="button" data-i18n="paste">Paste</button>
             <button class="btn" id="fetchInfoBtn" type="button" data-i18n="preview">Preview</button>
+          </div>
+        </div>
+
+        <div class="batch-input-block" id="batchInputBlock" style="display:none;">
+          <div class="field-label-row">
+            <label class="field-label" for="batchUrlInput" data-i18n="batch_links_label" style="margin-bottom:0;">Links (one per line)</label>
+            <span class="batch-counter-badge" id="batchCounterBadge" style="display:none;"></span>
+          </div>
+          <textarea class="batch-textarea ltr-input" id="batchUrlInput" rows="5" spellcheck="false" data-i18n-ph="batch_links_ph" placeholder="https://www.youtube.com/watch?v=...&#10;https://www.instagram.com/reel/...&#10;Or drop a .txt file here"></textarea>
+          <div class="batch-toolbar">
+            <div class="batch-toolbar-left">
+              <button class="btn btn-sm" id="batchImportTxtBtn" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span data-i18n="import_txt">Import .txt</span>
+              </button>
+              <button class="btn btn-sm" id="batchPasteBtn" type="button" data-i18n="paste">Paste</button>
+            </div>
+            <div class="batch-toolbar-right">
+              <span class="hint-text" id="batchWarnHint" style="display:none;"></span>
+              <button class="btn btn-ghost btn-sm" id="batchClearBtn" type="button" style="display:none;" data-i18n="ctx_inp_clear">Clear</button>
+            </div>
           </div>
         </div>
 
@@ -175,6 +198,11 @@
 
         <!-- Always-visible Download Options (familiar layout, zero modal jumping) -->
         <div class="new-options-stack">
+          <div id="customNameRow">
+            <label class="field-label" data-i18n="file_name_opt">File name (optional)</label>
+            <input type="text" class="text-input" id="customNameInput" dir="auto" data-i18n-ph="file_name_ph" placeholder="Leave blank to use original title" />
+          </div>
+
           <!-- Smart Duplicate Banner (ONLY shown when a single file is already downloaded!) -->
           <div class="dup-banner" id="dupBanner">
             <div class="dup-text">
@@ -325,11 +353,6 @@
             <div class="hint-text" id="newSubHint"></div>
           </div>
 
-          <div id="customNameRow">
-            <label class="field-label" data-i18n="file_name_opt">File name (optional)</label>
-            <input type="text" class="text-input" id="customNameInput" dir="auto" data-i18n-ph="file_name_ph" placeholder="Leave blank to use original title" />
-          </div>
-
           <div>
             <label class="field-label" data-i18n="save_to_folder">Save to folder</label>
             <div class="input-row">
@@ -354,193 +377,348 @@
 
   <!-- Settings Modal -->
   <div class="modal-backdrop" id="settingsModal">
-    <div class="modal">
+    <div class="modal settings-modal-card">
       <div class="modal-header">
         <div class="modal-title" data-i18n="settings">Settings</div>
         <button class="btn btn-icon btn-ghost" id="closeSettingsModal" type="button">✕</button>
       </div>
-      <div class="modal-body">
-        <!-- Proxy & v2rayN Section -->
-        <div>
-          <label class="field-label" data-i18n="set_vpn_section">VPN & Proxy (v2rayN Set System Proxy)</label>
-          <div class="settings-card">
-            <div class="settings-row">
-              <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
-                <span class="dot dot-green" id="setProxyDot"></span>
-                <span id="setProxyStatus">Checking proxy...</span>
+      <div class="settings-tabs-wrap">
+        <div class="segmented seg-large settings-tabs" id="settingsTabBar">
+          <button class="seg-btn active" data-tab="general" type="button">
+            <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span data-i18n="set_tab_general">General</span>
+          </button>
+          <button class="seg-btn" data-tab="network" type="button">
+            <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span data-i18n="set_tab_network">Network &amp; Speed</span>
+          </button>
+          <button class="seg-btn" data-tab="accounts" type="button">
+            <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span data-i18n="set_tab_accounts">Accounts</span>
+          </button>
+          <button class="seg-btn" data-tab="about" type="button">
+            <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+            <span data-i18n="set_tab_about">About &amp; Tools</span>
+            <span class="tab-dot" id="settingsAboutDot" style="display:none;"></span>
+          </button>
+        </div>
+      </div>
+      <div class="modal-body settings-modal-body">
+        <!-- Tab 1: General -->
+        <div class="settings-panel active" data-tab="general">
+          <!-- Appearance (Theme Preview Cards + Accent Color Swatches) -->
+          <div>
+            <label class="field-label" data-i18n="set_appearance_section">Appearance</label>
+            <div class="settings-card appearance-card">
+              <div class="appearance-block">
+                <div class="appearance-sub-label" data-i18n="theme_label">Theme</div>
+                <div class="theme-cards" id="themeCardGroup">
+                  <button class="theme-card active" data-theme-choice="light" type="button">
+                    <span class="theme-check" aria-hidden="true">✓</span>
+                    <span class="theme-mini theme-mini-light" aria-hidden="true">
+                      <span class="mini-line w70"></span>
+                      <span class="mini-line w45"></span>
+                      <span class="mini-bar"></span>
+                    </span>
+                    <span class="theme-card-label">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+                      <span data-i18n="theme_light">Light</span>
+                    </span>
+                  </button>
+                  <button class="theme-card" data-theme-choice="dark" type="button">
+                    <span class="theme-check" aria-hidden="true">✓</span>
+                    <span class="theme-mini theme-mini-dark" aria-hidden="true">
+                      <span class="mini-line w70"></span>
+                      <span class="mini-line w45"></span>
+                      <span class="mini-bar"></span>
+                    </span>
+                    <span class="theme-card-label">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                      <span data-i18n="theme_dark">Dark</span>
+                    </span>
+                  </button>
+                  <button class="theme-card" data-theme-choice="system" type="button">
+                    <span class="theme-check" aria-hidden="true">✓</span>
+                    <span class="theme-mini theme-mini-system" aria-hidden="true">
+                      <span class="mini-line w70"></span>
+                      <span class="mini-line w45"></span>
+                      <span class="mini-bar"></span>
+                    </span>
+                    <span class="theme-card-label">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                      <span data-i18n="theme_system">System</span>
+                    </span>
+                  </button>
+                </div>
               </div>
-              <button class="btn btn-xs" id="refreshProxyBtn" type="button" data-i18n="refresh">Refresh</button>
-            </div>
-            <div class="settings-row">
-              <span data-i18n="proxy_mode">Proxy mode</span>
-              <select class="select-input" id="setProxyMode" style="width:260px;">
-                <option value="system" data-i18n="proxy_opt_system">Auto (System Proxy / VPN / Direct)</option>
-                <option value="v2ray" data-i18n="proxy_opt_v2ray">Always use local v2ray port (auto)</option>
-                <option value="custom" data-i18n="proxy_opt_custom">Custom HTTP / SOCKS5 proxy</option>
-                <option value="direct" data-i18n="proxy_opt_direct">Direct connection (no proxy)</option>
-              </select>
-            </div>
-            <div class="input-row" id="customProxyRow" style="display:none;">
-              <input type="text" class="text-input ltr-input" id="setCustomProxy" placeholder="http://127.0.0.1:10808 or socks5://127.0.0.1:10808" />
-              <button class="btn" id="detectV2rayBtn" type="button" data-i18n="detect_v2ray">Detect v2ray</button>
-            </div>
-            <div class="hint-text" data-i18n="proxy_hint">Routes yt-dlp, Aria2c Turbo connections, and thumbnails directly through your active v2ray tunnel.</div>
-          </div>
-        </div>
 
-        <!-- YouTube Sign-In & Cookies -->
-        <div>
-          <label class="field-label" data-i18n="set_yt_section">YouTube account & cookies</label>
-          <div class="settings-card">
-            <div class="settings-row">
-              <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
-                <span class="dot dot-muted" id="ytAuthDot"></span>
-                <span id="ytAuthLabel">Not signed in</span>
-              </div>
-              <div style="display:flex;gap:6px;">
-                <button class="btn btn-primary btn-sm" id="ytSigninBtn" type="button" data-i18n="signin_yt">Sign in to YouTube</button>
-                <button class="btn btn-sm" id="ytRefreshBtn" type="button" style="display:none;" data-i18n="resignin_yt">Re-sign in</button>
-                <button class="btn btn-sm" id="ytSignoutBtn" type="button" style="display:none;" data-i18n="sign_out">Sign out</button>
+              <div class="appearance-block appearance-divider">
+                <div class="appearance-head-row">
+                  <span class="appearance-sub-label" data-i18n="accent_label">Accent color</span>
+                  <span class="hint-text" data-i18n="accent_hint">Buttons, active tabs &amp; progress bars</span>
+                </div>
+                <div class="accent-swatches" id="accentSwatchGroup" dir="ltr">
+                  <button class="accent-swatch active" data-accent-choice="amber" type="button" title="Amber" style="--swatch:#d97706;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                  <button class="accent-swatch" data-accent-choice="slate" type="button" title="Monochrome" style="--swatch:#27272a;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                  <button class="accent-swatch" data-accent-choice="blue" type="button" title="Blue" style="--swatch:#2563eb;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                  <button class="accent-swatch" data-accent-choice="green" type="button" title="Green" style="--swatch:#16a34a;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                  <button class="accent-swatch" data-accent-choice="purple" type="button" title="Purple" style="--swatch:#7c3aed;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                  <button class="accent-swatch" data-accent-choice="rose" type="button" title="Rose" style="--swatch:#e11d48;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                  <button class="accent-swatch" data-accent-choice="teal" type="button" title="Teal" style="--swatch:#0d9488;"><span class="sw-check" aria-hidden="true">✓</span></button>
+                </div>
               </div>
             </div>
-            <div class="hint-text" id="ytAuthHint" data-i18n="yt_auth_hint">Optional (fixes VPN bot checks). Google sign-in session is wiped right after saving; YouTube-only cookies are encrypted locally with Windows DPAPI.</div>
+          </div>
 
-            <div class="settings-row" style="border-top:1px solid var(--divider);padding-top:9px;">
-              <span data-i18n="cookie_source">Cookie source</span>
-              <select class="select-input" id="cookieSourceSelect" style="width:210px;">
-                <option value="none" data-i18n="cookie_none">None (default)</option>
-                <option value="youtube_signin" data-i18n="cookie_yt">In-app YouTube Sign-In</option>
-                <option value="firefox">Mozilla Firefox</option>
-                <option value="chrome">Google Chrome</option>
-                <option value="edge">Microsoft Edge</option>
-                <option value="brave">Brave Browser</option>
-                <option value="opera">Opera</option>
-                <option value="file" data-i18n="cookie_file">cookies.txt file...</option>
-              </select>
-            </div>
-
-            <div class="input-row" id="cookieFileRow" style="display:none;">
-              <input type="text" class="text-input ltr-input" id="cookieFileInput" placeholder="Select cookies.txt file..." />
-              <button class="btn" id="pickCookieFileBtn" type="button" data-i18n="pick_file">Pick file</button>
+          <div>
+            <label class="field-label" data-i18n="default_folder">Default downloads folder</label>
+            <div class="input-row">
+              <input type="text" class="text-input ltr-input" id="setDownloadDir" />
+              <button class="btn" id="browseDefaultDirBtn" type="button" data-i18n="browse">Browse</button>
             </div>
           </div>
-        </div>
 
-        <!-- Speed & Performance -->
-        <div>
-          <label class="field-label" data-i18n="set_perf_section">Turbo engine & network performance</label>
-          <div class="settings-card">
-            <div class="settings-row">
-              <span data-i18n="turbo_conns">Turbo connections per stream (Aria2c)</span>
-              <select class="select-input" id="setTurboConns" style="width:175px;">
-                <option value="4" data-i18n="conn_4">4 connections</option>
-                <option value="8" data-i18n="conn_8">8 (Best for YouTube)</option>
-                <option value="12" data-i18n="conn_12">12 connections</option>
-                <option value="16" data-i18n="conn_16">16 (Max)</option>
-              </select>
-            </div>
-            <div class="settings-row">
-              <span data-i18n="force_ipv4">Force IPv4 (eliminates 5–10s VPN IPv6 stalls)</span>
-              <label class="switch-label">
-                <input type="checkbox" id="setForceIpv4" checked hidden />
-                <span class="switch"></span>
-              </label>
-            </div>
-            <div class="settings-row">
-              <span data-i18n="parallel_dl">Parallel queue downloads</span>
-              <select class="select-input" id="setConcurrent" style="width:110px;">
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-              </select>
-            </div>
-            <div class="settings-row">
-              <span data-i18n="slow_mode">Slow mode</span>
-              <label class="switch-label">
-                <input type="checkbox" id="setSlowMode" hidden />
-                <span class="switch"></span>
-              </label>
-            </div>
-            <div class="settings-row">
-              <span data-i18n="slow_limit">Slow mode speed limit</span>
-              <select class="select-input ltr-input" id="setSlowLimit" style="width:110px;">
-                <option value="0.5">0.5 MB/s</option>
-                <option value="1.0">1.0 MB/s</option>
-                <option value="2.0">2.0 MB/s</option>
-                <option value="5.0">5.0 MB/s</option>
-                <option value="10.0">10.0 MB/s</option>
-              </select>
-            </div>
-            <div class="settings-row">
-              <span data-i18n="auto_resume">Auto-resume unfinished downloads on startup</span>
-              <label class="switch-label">
-                <input type="checkbox" id="setAutoResume" hidden />
-                <span class="switch"></span>
-              </label>
+          <div>
+            <label class="field-label" data-i18n="set_queue_section">Queue &amp; startup</label>
+            <div class="settings-card">
+              <div class="settings-row">
+                <span data-i18n="parallel_dl">Parallel queue downloads</span>
+                <select class="select-input" id="setConcurrent" style="width:110px;">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <span data-i18n="auto_resume">Auto-resume unfinished downloads on startup</span>
+                <label class="switch-label">
+                  <input type="checkbox" id="setAutoResume" hidden />
+                  <span class="switch"></span>
+                </label>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div>
-          <label class="field-label" data-i18n="default_folder">Default downloads folder</label>
-          <div class="input-row">
-            <input type="text" class="text-input ltr-input" id="setDownloadDir" />
-            <button class="btn" id="browseDefaultDirBtn" type="button" data-i18n="browse">Browse</button>
-          </div>
-        </div>
-
-        <div>
-          <label class="field-label" data-i18n="sub_defaults">Subtitles defaults</label>
-          <div class="settings-card">
-            <div class="settings-row">
-              <span data-i18n="pref_sub_langs">Preferred language codes</span>
-              <input type="text" class="text-input ltr-input" id="setSubLangs" placeholder="fa,en" style="width:180px;" />
-            </div>
-            <div class="settings-row">
-              <span data-i18n="default_hard_size">Default Hard-sub text size</span>
-              <select class="select-input" id="setSubFontSize" style="width:180px;">
-                <option value="small" data-i18n="size_small">Small</option>
-                <option value="medium" data-i18n="size_medium_def">Medium (Default)</option>
-                <option value="large" data-i18n="size_large">Large</option>
-              </select>
+          <div>
+            <label class="field-label" data-i18n="sub_defaults">Subtitles defaults</label>
+            <div class="settings-card">
+              <div class="settings-row">
+                <span data-i18n="pref_sub_langs">Preferred language codes</span>
+                <input type="text" class="text-input ltr-input" id="setSubLangs" placeholder="fa,en" style="width:180px;" />
+              </div>
+              <div class="settings-row">
+                <span data-i18n="default_hard_size">Default Hard-sub text size</span>
+                <select class="select-input" id="setSubFontSize" style="width:180px;">
+                  <option value="small" data-i18n="size_small">Small</option>
+                  <option value="medium" data-i18n="size_medium_def">Medium (Default)</option>
+                  <option value="large" data-i18n="size_large">Large</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
 
-        <div>
-          <label class="field-label" data-i18n="engines_updates">Engines & updates</label>
-          <div class="settings-card">
-            <div class="settings-row">
-              <div dir="ltr" style="text-align:left;">
-                <div style="font-weight:600;" id="appVerText">MediaDrop v1.0.0</div>
-                <div class="hint-text" id="appUpdateStatusText" style="display:none;"></div>
+        <!-- Tab 2: Network & Speed -->
+        <div class="settings-panel" data-tab="network">
+          <div>
+            <label class="field-label" data-i18n="set_vpn_section">VPN &amp; Proxy (v2rayN Set System Proxy)</label>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
+                  <span class="dot dot-green" id="setProxyDot"></span>
+                  <span id="setProxyStatus">Checking proxy...</span>
+                </div>
+                <button class="btn btn-xs" id="refreshProxyBtn" type="button" data-i18n="refresh">Refresh</button>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-                <button class="btn" id="openLogsBtn" type="button" data-i18n="open_logs">Open logs</button>
-                <button class="btn" id="checkAppUpdateBtn" type="button" data-i18n="check_updates">Check for updates</button>
-                <button class="btn btn-primary" id="openAppUpdateBtn" type="button" style="display:none;" data-i18n="download_update">Download update</button>
+              <div class="settings-row">
+                <span data-i18n="proxy_mode">Proxy mode</span>
+                <select class="select-input" id="setProxyMode" style="width:260px;">
+                  <option value="system" data-i18n="proxy_opt_system">Auto (System Proxy / VPN / Direct)</option>
+                  <option value="v2ray" data-i18n="proxy_opt_v2ray">Always use local v2ray port (auto)</option>
+                  <option value="custom" data-i18n="proxy_opt_custom">Custom HTTP / SOCKS5 proxy</option>
+                  <option value="direct" data-i18n="proxy_opt_direct">Direct connection (no proxy)</option>
+                </select>
+              </div>
+              <div class="input-row" id="customProxyRow" style="display:none;">
+                <input type="text" class="text-input ltr-input" id="setCustomProxy" placeholder="http://127.0.0.1:10808 or socks5://127.0.0.1:10808" />
+                <button class="btn" id="detectV2rayBtn" type="button" data-i18n="detect_v2ray">Detect v2ray</button>
+              </div>
+              <div class="hint-text" data-i18n="proxy_hint">Routes yt-dlp, Aria2c Turbo connections, and thumbnails directly through your active v2ray tunnel.</div>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label" data-i18n="set_perf_section">Turbo engine &amp; network performance</label>
+            <div class="settings-card">
+              <div class="settings-row">
+                <span data-i18n="turbo_conns">Turbo connections per stream (Aria2c)</span>
+                <select class="select-input" id="setTurboConns" style="width:175px;">
+                  <option value="4" data-i18n="conn_4">4 connections</option>
+                  <option value="8" data-i18n="conn_8">8 (Best for YouTube)</option>
+                  <option value="12" data-i18n="conn_12">12 connections</option>
+                  <option value="16" data-i18n="conn_16">16 (Max)</option>
+                </select>
+              </div>
+              <div class="settings-row">
+                <span data-i18n="force_ipv4">Force IPv4 (eliminates 5–10s VPN IPv6 stalls)</span>
+                <label class="switch-label">
+                  <input type="checkbox" id="setForceIpv4" checked hidden />
+                  <span class="switch"></span>
+                </label>
+              </div>
+              <div class="settings-row">
+                <span data-i18n="slow_mode">Slow mode</span>
+                <label class="switch-label">
+                  <input type="checkbox" id="setSlowMode" hidden />
+                  <span class="switch"></span>
+                </label>
+              </div>
+              <div class="settings-row">
+                <span data-i18n="slow_limit">Slow mode speed limit</span>
+                <select class="select-input ltr-input" id="setSlowLimit" style="width:110px;">
+                  <option value="0.5">0.5 MB/s</option>
+                  <option value="1.0">1.0 MB/s</option>
+                  <option value="2.0">2.0 MB/s</option>
+                  <option value="5.0">5.0 MB/s</option>
+                  <option value="10.0">10.0 MB/s</option>
+                </select>
               </div>
             </div>
-            <div class="settings-row" style="border-top:1px solid var(--divider);padding-top:9px;">
-              <div dir="ltr" style="text-align:left;">
-                <div style="font-weight:600;" id="ytdlpVerText">yt-dlp: --</div>
-                <div class="hint-text" id="aria2VerText">Aria2c: --</div>
-                <div class="hint-text" id="ffmpegVerText">FFmpeg: --</div>
-                <div class="hint-text" id="jsRuntimeVerText">JS Runtime: --</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Accounts -->
+        <div class="settings-panel" data-tab="accounts">
+          <div>
+            <label class="field-label" data-i18n="set_yt_section">YouTube account &amp; cookies</label>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
+                  <span class="dot dot-muted" id="ytAuthDot"></span>
+                  <span id="ytAuthLabel">Not signed in</span>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-primary btn-sm" id="ytSigninBtn" type="button" data-i18n="signin_yt">Sign in to YouTube</button>
+                  <button class="btn btn-sm" id="ytRefreshBtn" type="button" style="display:none;" data-i18n="resignin_yt">Re-sign in</button>
+                  <button class="btn btn-sm" id="ytSignoutBtn" type="button" style="display:none;" data-i18n="sign_out">Sign out</button>
+                </div>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-                <button class="btn btn-primary" id="installFfmpegSettingsBtn" type="button" style="display:none;" data-i18n="install_ffmpeg_short">Install FFmpeg</button>
-                <button class="btn btn-primary" id="installDenoSettingsBtn" type="button" style="display:none;" data-i18n="install_deno_short">Install Deno</button>
-                <button class="btn" id="updateYtdlpBtn" type="button" data-i18n="update_ytdlp">Update yt-dlp</button>
+              <div class="hint-text" id="ytAuthHint" data-i18n="yt_auth_hint">Optional (fixes VPN bot checks). No password is stored and the Google session is wiped after saving — only YouTube cookies stay encrypted locally. Using a secondary Gmail is recommended.</div>
+
+              <div class="settings-row">
+                <span data-i18n="cookie_source">Cookie source</span>
+                <select class="select-input" id="cookieSourceSelect" style="width:210px;">
+                  <option value="none" data-i18n="cookie_none">None (default)</option>
+                  <option value="youtube_signin" data-i18n="cookie_yt">In-app YouTube Sign-In</option>
+                  <option value="firefox">Mozilla Firefox</option>
+                  <option value="chrome">Google Chrome</option>
+                  <option value="edge">Microsoft Edge</option>
+                  <option value="brave">Brave Browser</option>
+                  <option value="opera">Opera</option>
+                  <option value="file" data-i18n="cookie_file">cookies.txt file...</option>
+                </select>
+              </div>
+
+              <div class="input-row" id="cookieFileRow" style="display:none;">
+                <input type="text" class="text-input ltr-input" id="cookieFileInput" placeholder="Select cookies.txt file..." />
+                <button class="btn" id="pickCookieFileBtn" type="button" data-i18n="pick_file">Pick file</button>
               </div>
             </div>
-            <div class="hint-text" id="updateStatusText" style="display:none;"></div>
+          </div>
+        </div>
+
+        <!-- Tab 4: About & Tools -->
+        <div class="settings-panel" data-tab="about">
+          <div>
+            <label class="field-label" data-i18n="about_app_section">Application &amp; diagnostics</label>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div dir="ltr" style="text-align:left;">
+                  <div style="font-weight:700;font-size:13.5px;" id="appVerText">MediaDrop v1.0.0</div>
+                  <div class="hint-text" id="appUpdateStatusText" style="display:none;"></div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                  <button class="btn btn-sm" id="openLogsBtn" type="button" data-i18n="open_logs">Open logs</button>
+                  <button class="btn btn-sm" id="checkAppUpdateBtn" type="button" data-i18n="check_updates">Check for updates</button>
+                  <button class="btn btn-primary btn-sm" id="openAppUpdateBtn" type="button" style="display:none;" data-i18n="download_update">Download update</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label" data-i18n="engines_section">External engines &amp; tools</label>
+            <div class="settings-card engine-list">
+              <div class="engine-row">
+                <div class="engine-left">
+                  <span class="dot dot-green" id="ytdlpDot"></span>
+                  <div class="engine-info">
+                    <div class="engine-name-line">
+                      <span class="engine-name">yt-dlp</span>
+                      <span class="engine-req" data-i18n="engine_required">REQUIRED</span>
+                    </div>
+                    <div class="hint-text" data-i18n="engine_ytdlp_desc">Core media downloader engine</div>
+                  </div>
+                </div>
+                <div class="engine-right" dir="ltr">
+                  <span class="engine-ver" id="ytdlpVerText">--</span>
+                  <span class="ready-pill" id="ytdlpStatusPill"><span class="ready-check">✓</span><span data-i18n="engine_ready">Ready</span></span>
+                  <button class="btn btn-xs" id="updateYtdlpBtn" type="button" data-i18n="update_ytdlp">Update yt-dlp</button>
+                </div>
+              </div>
+
+              <div class="engine-row">
+                <div class="engine-left">
+                  <span class="dot dot-green" id="ffmpegDot"></span>
+                  <div class="engine-info">
+                    <div class="engine-name-line"><span class="engine-name">FFmpeg</span></div>
+                    <div class="hint-text" data-i18n="engine_ffmpeg_desc">Audio, HD video merge &amp; subtitles</div>
+                  </div>
+                </div>
+                <div class="engine-right" dir="ltr">
+                  <span class="engine-ver" id="ffmpegVerText">--</span>
+                  <span class="ready-pill" id="ffmpegStatusPill"><span class="ready-check">✓</span><span data-i18n="engine_ready">Ready</span></span>
+                  <button class="btn btn-primary btn-xs" id="installFfmpegSettingsBtn" type="button" style="display:none;" data-i18n="install_ffmpeg_short">Install FFmpeg</button>
+                </div>
+              </div>
+
+              <div class="engine-row">
+                <div class="engine-left">
+                  <span class="dot dot-green" id="aria2Dot"></span>
+                  <div class="engine-info">
+                    <div class="engine-name-line"><span class="engine-name">aria2</span></div>
+                    <div class="hint-text" data-i18n="engine_aria2_desc">Multi-connection Turbo downloads</div>
+                  </div>
+                </div>
+                <div class="engine-right" dir="ltr">
+                  <span class="engine-ver" id="aria2VerText">--</span>
+                  <span class="ready-pill" id="aria2StatusPill"><span class="ready-check">✓</span><span data-i18n="engine_ready">Ready</span></span>
+                </div>
+              </div>
+
+              <div class="engine-row">
+                <div class="engine-left">
+                  <span class="dot dot-green" id="jsRuntimeDot"></span>
+                  <div class="engine-info">
+                    <div class="engine-name-line"><span class="engine-name">Deno / Node</span></div>
+                    <div class="hint-text" data-i18n="engine_js_desc">JavaScript runtime for YouTube formats</div>
+                  </div>
+                </div>
+                <div class="engine-right" dir="ltr">
+                  <span class="engine-ver" id="jsRuntimeVerText">--</span>
+                  <span class="ready-pill" id="jsRuntimeStatusPill"><span class="ready-check">✓</span><span data-i18n="engine_ready">Ready</span></span>
+                  <button class="btn btn-primary btn-xs" id="installDenoSettingsBtn" type="button" style="display:none;" data-i18n="install_deno_short">Install Deno</button>
+                </div>
+              </div>
+
+              <div class="hint-text" id="updateStatusText" style="display:none;padding-top:4px;"></div>
+            </div>
           </div>
         </div>
       </div>
       <div class="modal-footer">
-        <span></span>
+        <button class="btn btn-ghost btn-sm" id="restoreDefaultsBtn" type="button" data-i18n="restore_defaults">↺ Restore defaults</button>
         <div class="footer-right">
           <button class="btn" id="cancelSettingsBtn" type="button" data-i18n="cancel">Cancel</button>
           <button class="btn btn-primary" id="saveSettingsBtn" type="button" data-i18n="save_settings">Save settings</button>
@@ -648,6 +826,35 @@
           <button class="btn btn-danger" id="okConfirmBtn" type="button" data-i18n="confirm_delete_ok">Move to Recycle Bin</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- YouTube Sign-In Privacy Notice Modal -->
+  <div class="modal-backdrop" id="ytPrivacyModal">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-header">
+        <div class="modal-title" id="ytPrivacyTitle" data-i18n="yt_privacy_title">Before signing in to YouTube</div>
+        <button class="btn btn-icon btn-ghost" id="closeYtPrivacyModal" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="ytPrivacyBody" class="yt-privacy-body" data-i18n="yt_privacy_body">We've designed sign-in to keep your account as safe as possible: MediaDrop never sees or stores your Google password, your Google sign-in session is wiped as soon as the window closes, and only YouTube cookies are saved encrypted locally on this PC (nothing is sent to any server).</div>
+        <div id="ytPrivacyTip" class="yt-privacy-tip" data-i18n="yt_privacy_tip">💡 For extra peace of mind, we recommend signing in with a secondary (non-primary) Google account.</div>
+      </div>
+      <div class="modal-footer">
+        <span></span>
+        <div class="footer-right">
+          <button class="btn" id="cancelYtPrivacyBtn" type="button" data-i18n="cancel">Cancel</button>
+          <button class="btn btn-primary" id="continueYtPrivacyBtn" type="button" data-i18n="yt_privacy_continue">Continue to YouTube</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Drag & Drop Overlay -->
+  <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
+    <div class="drop-overlay-card">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span data-i18n="drop_overlay_text">Drop link or .txt file to download</span>
     </div>
   </div>
 
