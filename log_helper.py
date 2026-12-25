@@ -23,20 +23,28 @@ if not _INIT_ROOT_LOGGER.handlers:
     _INIT_ROOT_LOGGER.addHandler(logging.NullHandler())
 
 _PROXY_CRED_RE = re.compile(r"((?:https?|socks[45]h?)://)[^:@/\s]+:[^@/\s]+@")
+_PROXY_USER_ONLY_RE = re.compile(r"((?:https?|socks[45]h?)://)[^:@/\s]+@")
 _QUERY_SECRET_RE = re.compile(
-    r"([?&](?:sig|signature|token|key|auth|password|pass|lsig)=)[^&\s\"']+",
+    r"([?&](?:sig|signature|token|access_token|id_token|refresh_token|api_key|apikey|key|auth|password|pass|secret|session|sid|lsig)=)[^&\s\"']+",
     re.IGNORECASE,
 )
 _HEADER_SECRET_RE = re.compile(r"(?i)\b(cookie|authorization)\s*:\s*[^\r\n]+")
+_BARE_COOKIE_RE = re.compile(
+    r"\b(LOGIN_INFO|SAPISID|APISID|HSID|SSID|SID|__Secure-1PSID|__Secure-3PSID)\s*=\s*[^\s;,\"']+"
+)
+_WIN_USER_PATH_RE = re.compile(r"(?i)([A-Z]:[\\/]+Users[\\/]+)([^\\/:*?\"<>|\r\n]+)")
 
 
 def redact_secrets(text: str) -> str:
-    """Mask proxy credentials, signed URL tokens, and auth/cookie headers in log text."""
+    """Mask proxy credentials, signed URL tokens, auth/cookie headers, raw cookies, and Windows usernames."""
     if not text:
         return ""
     out = _PROXY_CRED_RE.sub(r"\1***:***@", text)
+    out = _PROXY_USER_ONLY_RE.sub(r"\1***@", out)
     out = _QUERY_SECRET_RE.sub(r"\1***", out)
     out = _HEADER_SECRET_RE.sub(r"\1: ***", out)
+    out = _BARE_COOKIE_RE.sub(r"\1=***", out)
+    out = _WIN_USER_PATH_RE.sub(r"\1<user>", out)
     return out
 
 

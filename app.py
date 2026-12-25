@@ -63,6 +63,7 @@ from settings import (
     IS_FROZEN,
     LOG_PATH,
     LOGS_DIR,
+    THUMBS_DIR,
     AppSettings,
     load_settings,
     save_settings,
@@ -76,7 +77,13 @@ from subtitle_helper import (
     embed_soft_subtitles,
 )
 from taskbar_progress import TaskbarProgress, compute_taskbar_progress
-from youtube_auth import is_signed_in, launch_signin_process, sign_out
+from youtube_auth import (
+    cleanup_stale_webview_profiles,
+    is_signed_in,
+    launch_signin_process,
+    migrate_legacy_cookies,
+    sign_out,
+)
 
 UI_DIR = BUNDLE_DIR / "ui"
 ICON_PATH = BUNDLE_DIR / "assets" / "mediadrop.ico"
@@ -368,7 +375,6 @@ class MediaDropController:
             "disk_free_bytes": free_b,
             "proxy_active": px.active,
             "proxy_label": px.label,
-            "proxy_url": px.ytdlp_proxy,
         }
 
     def _push_full_state(self) -> None:
@@ -813,6 +819,13 @@ class MediaDropController:
         audio_track: str = "",
     ) -> dict[str, Any]:
         clean_url = (url or "").strip()
+        if not clean_url.lower().startswith(("http://", "https://")):
+            return {
+                "ok": False,
+                "needs_signin": False,
+                "error": "Please enter a valid http:// or https:// URL.",
+                "engine": self._engine_payload(),
+            }
         px = self._current_proxy()
         folder = (save_dir or "").strip() or self._settings.download_dir
 
@@ -927,7 +940,9 @@ class MediaDropController:
         return {"ok": ok, "message": msg}
 
     def youtube_signout(self) -> dict[str, Any]:
-        sign_out()
+        cleaned = sign_out()
+        if not cleaned:
+            logger.warning("YouTube sign-out could not remove all local auth files")
         with self._cache_lock:
             self._preview_cache.clear()
         clear_turbo_stream_cache()
@@ -935,7 +950,7 @@ class MediaDropController:
             self._settings.cookies_source = "none"
             save_settings(self._settings)
         self._push_full_state()
-        return {"ok": True}
+        return {"ok": bool(cleaned)}
 
     def run_ytdlp_update(self) -> dict[str, Any]:
         px = self._current_proxy()
@@ -1207,12 +1222,17 @@ class MediaDropController:
             return {"ok": False, "error": str(exc)[:110]}
 
     def start_download(self, payload: dict[str, Any]) -> dict[str, Any]:
+        url = str(payload.get("url") or "").strip()
+        if not url.lower().startswith(("http://", "https://")):
+            return {"ok": False, "error": "Please enter a valid http:// or https:// URL."}
         mode = str(payload.get("mode") or "video").lower()
         if mode not in ("video", "audio", "subtitles"):
             mode = "video"
         default_fmt = "srt" if mode == "subtitles" else ("mp3" if mode == "audio" else "mp4")
         default_qual = "SUBS" if mode == "subtitles" else ("320k" if mode == "audio" else "1080p")
         fmt = str(payload.get("format") or default_fmt).lower()
+        if fmt not in {"mp4", "mkv", "webm", "mp3", "m4a", "flac", "wav", "opus", "srt", "vtt", "ass"}:
+            fmt = default_fmt
         qual = str(payload.get("quality") or default_qual)
         save_dir = str(payload.get("save_dir") or "").strip() or self._settings.download_dir
         is_playlist = bool(payload.get("is_playlist"))
@@ -1275,7 +1295,6 @@ class MediaDropController:
         save_settings(self._settings)
 
         fetched = payload.get("fetched_info") or {}
-        url = str(payload["url"]).strip()
         total_pl_count = int(fetched.get("playlist_count") or 0)
         if is_playlist and playlist_items_spec:
             picked_cnt = count_playlist_items_spec(playlist_items_spec)
@@ -1458,15 +1477,35 @@ class MediaDropController:
                 item.status_detail = "Completed"
                 self._store.save()
             else:
+                old_thumb = item.thumbnail_path
                 self._store.remove(item_id)
+                self._cleanup_orphan_thumbnail(old_thumb)
         self._push_full_state()
         self._kick_queue()
         return {"ok": True}
 
+    def _cleanup_orphan_thumbnail(self, thumb_path: str) -> None:
+        """Delete a cached thumbnail file inside THUMBS_DIR only if no remaining history item references it."""
+        if not thumb_path:
+            return
+        try:
+            tp = Path(thumb_path).resolve()
+            if tp.parent != THUMBS_DIR.resolve():
+                return
+            if any(it.thumbnail_path == thumb_path for it in self._store.all()):
+                return
+            tp.unlink(missing_ok=True)
+            with self._cache_lock:
+                self._thumb_cache.pop(thumb_path, None)
+        except OSError:
+            pass
+
     def clear_completed(self) -> None:
-        completed_ids = [it.id for it in self._store.all() if it.status == "completed"]
-        for cid in completed_ids:
+        completed_items = [(it.id, it.thumbnail_path) for it in self._store.all() if it.status == "completed"]
+        for cid, _old_thumb in completed_items:
             self._store.remove(cid)
+        for _cid, old_thumb in completed_items:
+            self._cleanup_orphan_thumbnail(old_thumb)
         self._push_full_state()
 
     def open_logs_folder(self) -> dict[str, Any]:
@@ -2034,6 +2073,72 @@ def acquire_single_instance_mutex() -> bool:
         return True
 
 
+def verify_windows_authenticode(path: str | Path) -> bool:
+    """Verify a Windows executable has a valid Authenticode signature via WinVerifyTrust."""
+    if os.name != "nt":
+        return False
+    target = Path(path)
+    if not target.is_file():
+        return False
+    try:
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        class WINTRUST_FILE_INFO(ctypes.Structure):
+            _fields_ = [
+                ("cbStruct", wintypes.DWORD),
+                ("pcwszFilePath", wintypes.LPCWSTR),
+                ("hFile", wintypes.HANDLE),
+                ("pgKnownSubject", ctypes.c_void_p),
+            ]
+
+        class WINTRUST_DATA(ctypes.Structure):
+            _fields_ = [
+                ("cbStruct", wintypes.DWORD),
+                ("pPolicyCallbackData", ctypes.c_void_p),
+                ("pSIPClientData", ctypes.c_void_p),
+                ("dwUIChoice", wintypes.DWORD),
+                ("fdwRevocationChecks", wintypes.DWORD),
+                ("dwUnionChoice", wintypes.DWORD),
+                ("pFile", ctypes.POINTER(WINTRUST_FILE_INFO)),
+                ("dwStateAction", wintypes.DWORD),
+                ("hWVTStateData", wintypes.HANDLE),
+                ("pwszURLReference", wintypes.LPCWSTR),
+                ("dwProvFlags", wintypes.DWORD),
+                ("dwUIContext", wintypes.DWORD),
+                ("pSignatureSettings", ctypes.c_void_p),
+            ]
+
+        wintrust = ctypes.windll.wintrust
+        wintrust.WinVerifyTrust.argtypes = [wintypes.HWND, ctypes.POINTER(GUID), ctypes.c_void_p]
+        wintrust.WinVerifyTrust.restype = ctypes.c_long
+
+        guid = GUID(0x00AAC56B, 0xCD44, 0x11D0, (ctypes.c_ubyte * 8)(0x8C, 0xC2, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE))
+        fi = WINTRUST_FILE_INFO(ctypes.sizeof(WINTRUST_FILE_INFO), str(target), None, None)
+        wd = WINTRUST_DATA()
+        wd.cbStruct = ctypes.sizeof(WINTRUST_DATA)
+        wd.dwUIChoice = 2  # WTD_UI_NONE
+        wd.fdwRevocationChecks = 0  # WTD_REVOKE_NONE
+        wd.dwUnionChoice = 1  # WTD_CHOICE_FILE
+        wd.pFile = ctypes.pointer(fi)
+        wd.dwStateAction = 1  # WTD_STATEACTION_VERIFY
+        try:
+            res = int(wintrust.WinVerifyTrust(None, ctypes.byref(guid), ctypes.byref(wd)))
+        finally:
+            wd.dwStateAction = 2  # WTD_STATEACTION_CLOSE
+            wintrust.WinVerifyTrust(None, ctypes.byref(guid), ctypes.byref(wd))
+        return res == 0
+    except Exception:
+        return False
+
+
 def ensure_webview2_runtime() -> bool:
     """Prompt user with a native Windows dialog to auto-install Edge WebView2 Runtime if missing on older Win10."""
     if is_webview2_installed():
@@ -2054,7 +2159,8 @@ def ensure_webview2_runtime() -> bool:
     import webbrowser
 
     url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
-    setup_path = Path(tempfile.gettempdir()) / "MicrosoftEdgeWebview2Setup.exe"
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mediadrop_wv2_"))
+    setup_path = tmp_dir / "MicrosoftEdgeWebview2Setup.exe"
     try:
         cfg = load_settings()
         px = resolve_proxy(cfg.proxy_mode, cfg.custom_proxy)
@@ -2062,15 +2168,15 @@ def ensure_webview2_runtime() -> bool:
         if st_code >= 400 or not raw_exe:
             raise RuntimeError(f"HTTP {st_code}")
         setup_path.write_bytes(raw_exe)
+        if not verify_windows_authenticode(setup_path):
+            raise RuntimeError("WebView2 installer signature verification failed.")
         subprocess.run([str(setup_path)], check=False)
-        try:
-            setup_path.unlink(missing_ok=True)
-        except Exception:
-            pass
         return is_webview2_installed()
     except Exception:
         webbrowser.open("https://developer.microsoft.com/en-us/microsoft-edge/webview2/")
         return False
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def main() -> None:
@@ -2091,6 +2197,11 @@ def main() -> None:
 
     setup_logging()
     install_exception_hooks()
+    try:
+        migrate_legacy_cookies()
+        cleanup_stale_webview_profiles()
+    except Exception as exc:
+        logger.warning("Startup auth cleanup warning: %s", exc)
     logger.info(
         "MediaDrop v%s starting (frozen=%s, python=%s)",
         APP_VERSION,

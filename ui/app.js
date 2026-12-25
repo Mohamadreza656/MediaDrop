@@ -215,8 +215,10 @@
       set_yt_section: "YouTube account & cookies",
       signed_in_yt: "Signed in to YouTube",
       not_signed_in: "Not signed in",
+      resignin_yt: "Re-sign in",
       sign_out: "Sign out",
-      yt_auth_hint: "Fixes YouTube VPN sign-in checks. Stored strictly locally on this PC.",
+      signed_out_hint: "Signed out and wiped encrypted YouTube cookies & login session.",
+      yt_auth_hint: "Optional (fixes VPN bot checks). Google sign-in session is wiped right after saving; YouTube-only cookies are encrypted locally with Windows DPAPI.",
       cookie_source: "Cookie source",
       cookie_none: "None (default)",
       cookie_yt: "In-app YouTube Sign-In",
@@ -451,8 +453,10 @@
       set_yt_section: "حساب یوتیوب و کوکی‌ها",
       signed_in_yt: "وارد حساب یوتیوب شده‌اید",
       not_signed_in: "وارد نشده‌اید",
+      resignin_yt: "ورود مجدد",
       sign_out: "خروج",
-      yt_auth_hint: "خطای بررسی ربات یوتیوب روی VPN را برطرف می‌کند. اطلاعات فقط روی سیستم خودتان ذخیره می‌شود.",
+      signed_out_hint: "خارج شدید؛ کوکی رمزنگاری‌شده یوتیوب و نشست ورود پاک شد.",
+      yt_auth_hint: "اختیاری (برای رفع خطای ربات VPN). نشست جیمیل بلافاصله پس از ذخیره پاک می‌شود و فقط کوکی یوتیوب با رمزنگاری ویندوز (DPAPI) روی همین سیستم ذخیره می‌گردد.",
       cookie_source: "منبع کوکی",
       cookie_none: "هیچ‌کدام (پیش‌فرض)",
       cookie_yt: "ورود داخلی یوتیوب",
@@ -696,7 +700,6 @@
       disk_free_bytes: 0,
       proxy_active: false,
       proxy_label: "Direct",
-      proxy_url: "",
     },
     activeFilter: "all",
     searchQuery: "",
@@ -2355,21 +2358,7 @@
     state.targetDriveFreeBytes = (state.engine && state.engine.disk_free_bytes) || 0;
     refreshTargetDriveFreeSpace();
 
-    // Smart clipboard auto-detect when opening New download without an explicit link
-    let startUrl = (initialUrl || "").trim();
-    let autoFromClip = false;
-    if (!startUrl) {
-      let clip = "";
-      try { clip = (await navigator.clipboard.readText()) || ""; } catch (_) {}
-      if (!clip && api()) {
-        try { clip = (await api().read_clipboard()) || ""; } catch (_) {}
-      }
-      clip = (clip || "").trim();
-      if (/^https?:\/\/\S+\.\S+/i.test(clip) && !/\s/.test(clip)) {
-        startUrl = clip;
-        autoFromClip = true;
-      }
-    }
+    const startUrl = (initialUrl || "").trim();
 
     $("urlInput").value = startUrl;
     syncNewModalExpansion();
@@ -2377,7 +2366,6 @@
     requestAnimationFrame(() => refreshAllSegmentedSliders(false));
     setTimeout(() => {
       $("urlInput").focus();
-      if (autoFromClip) $("urlInput").select();
     }, 30);
 
     if (isValidLink(startUrl)) {
@@ -3397,12 +3385,12 @@
       }
     };
     $("ytSigninBtn").onclick = () => handleSettingsAuth(false);
-    $("ytRefreshBtn").onclick = () => handleSettingsAuth(true);
+    $("ytRefreshBtn").onclick = () => handleSettingsAuth(false);
     $("ytSignoutBtn").onclick = async () => {
       if (!api()) return;
       await api().youtube_signout();
       $("cookieSourceSelect").value = "none";
-      $("ytAuthHint").textContent = "Signed out and cleared local YouTube cookies.";
+      $("ytAuthHint").textContent = t("signed_out_hint");
       refreshSettingsAuthAndProxyUI();
     };
 

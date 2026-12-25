@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>MediaDrop</title>
   <style>/*__STYLES__*/</style>
 </head>
@@ -398,11 +399,11 @@
               </div>
               <div style="display:flex;gap:6px;">
                 <button class="btn btn-primary btn-sm" id="ytSigninBtn" type="button" data-i18n="signin_yt">Sign in to YouTube</button>
-                <button class="btn btn-sm" id="ytRefreshBtn" type="button" style="display:none;" data-i18n="refresh">Refresh</button>
+                <button class="btn btn-sm" id="ytRefreshBtn" type="button" style="display:none;" data-i18n="resignin_yt">Re-sign in</button>
                 <button class="btn btn-sm" id="ytSignoutBtn" type="button" style="display:none;" data-i18n="sign_out">Sign out</button>
               </div>
             </div>
-            <div class="hint-text" id="ytAuthHint" data-i18n="yt_auth_hint">Fixes YouTube VPN sign-in checks. Stored strictly locally on this PC.</div>
+            <div class="hint-text" id="ytAuthHint" data-i18n="yt_auth_hint">Optional (fixes VPN bot checks). Google sign-in session is wiped right after saving; YouTube-only cookies are encrypted locally with Windows DPAPI.</div>
 
             <div class="settings-row" style="border-top:1px solid var(--divider);padding-top:9px;">
               <span data-i18n="cookie_source">Cookie source</span>

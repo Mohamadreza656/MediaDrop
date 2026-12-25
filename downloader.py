@@ -20,7 +20,8 @@ from typing import Any, Callable
 
 from proxy_helper import ResolvedProxy, http_get_bytes, resolve_proxy
 from log_helper import get_logger
-from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, THUMBS_DIR, YOUTUBE_COOKIES_PATH
+from settings import APP_DIR, BUNDLE_DIR, IS_FROZEN, THUMBS_DIR
+from youtube_auth import get_youtube_cookie_stream, load_youtube_cookiejar
 from subtitle_helper import (
     SubtitleCancelled,
     burn_hard_subtitle,
@@ -686,8 +687,9 @@ def build_cookie_options(cookies_source: str, cookies_file: str = "") -> dict[st
     if src == "none":
         return {}
     if src == "youtube_signin":
-        if YOUTUBE_COOKIES_PATH.is_file():
-            return {"cookiefile": str(YOUTUBE_COOKIES_PATH)}
+        stream = get_youtube_cookie_stream()
+        if stream is not None:
+            return {"cookiefile": stream}
         return {}
     if src == "file":
         if cookies_file and os.path.isfile(cookies_file):
@@ -816,6 +818,18 @@ def sanitize_custom_filename(name: str, target_ext: str = "") -> str:
         if candidate:
             stem = candidate
     return sanitize_windows_title(stem)[:160].strip().rstrip(". ")
+
+
+def _sanitize_subtitle_lang_tag(lang: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", (lang or "").strip()).strip("._")[:24]
+
+
+def _sanitize_subtitle_ext(ext: str, fallback: str = ".srt") -> str:
+    clean = (ext or "").strip().lower()
+    if clean in (".srt", ".vtt", ".ass", ".ssa"):
+        return clean
+    fb = (fallback or ".srt").strip().lower()
+    return fb if fb.startswith(".") else f".{fb}"
 
 
 def format_quality_tag(mode: str, fmt: str, quality: str) -> str:
@@ -1199,24 +1213,25 @@ def _apply_network_opts(opts: dict[str, Any], proxy: ResolvedProxy | None, force
 
 
 def _load_netscape_cookiejar(cookies_source: str, cookies_file: str = "") -> tuple[Any, dict[str, str]]:
-    """Load local YouTube Netscape cookies file into a MozillaCookieJar + dict for ultra-fast watch fetch."""
+    """Load YouTube cookies in RAM (DPAPI for in-app sign-in, or user-chosen Netscape file)."""
     src = (cookies_source or "none").strip().lower()
-    path: Path | None = None
-    if src == "youtube_signin" and YOUTUBE_COOKIES_PATH.is_file():
-        path = YOUTUBE_COOKIES_PATH
-    elif src == "file" and cookies_file and os.path.isfile(cookies_file):
-        path = Path(cookies_file)
-    if path is None:
-        return None, {}
-    try:
-        from http.cookiejar import MozillaCookieJar
+    if src == "youtube_signin":
+        return load_youtube_cookiejar()
+    if src == "file" and cookies_file and os.path.isfile(cookies_file):
+        try:
+            from http.cookiejar import MozillaCookieJar
 
-        jar = MozillaCookieJar()
-        jar.load(str(path), ignore_discard=True, ignore_expires=True)
-        cd = {c.name: c.value for c in jar if "youtube.com" in c.domain}
-        return jar, cd
-    except Exception:
-        return None, {}
+            def _is_yt(dom: str) -> bool:
+                d = (dom or "").strip().lstrip(".").lower()
+                return d == "youtube.com" or d.endswith(".youtube.com")
+
+            jar = MozillaCookieJar()
+            jar.load(str(Path(cookies_file)), ignore_discard=True, ignore_expires=True)
+            cd = {c.name: c.value for c in jar if _is_yt(c.domain)}
+            return jar, cd
+        except Exception:
+            return None, {}
+    return None, {}
 
 
 def _build_yt_caption_maps(player_resp: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -2090,18 +2105,29 @@ def _try_turbo_aria2_download(
     slow_mode = bool(raw_opts.get("_md_slow_mode", False))
     slow_mbs = float(raw_opts.get("_md_slow_mbs") or 2.0)
 
+    import tempfile
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         rpc_port = s.getsockname()[1]
     rpc_secret = uuid.uuid4().hex
 
+    # Write RPC secret & proxy (which may include credentials) to a private temp conf file
+    # instead of exposing them in aria2c.exe's process command line.
+    conf_lines = [f"rpc-secret={rpc_secret}"]
+    if proxy and proxy.active and proxy.aria2_proxy:
+        conf_lines.append(f"all-proxy={proxy.aria2_proxy}")
+    conf_fd, conf_str = tempfile.mkstemp(prefix="md_a2_", suffix=".conf")
+    aria_conf_path = Path(conf_str)
+    with os.fdopen(conf_fd, "w", encoding="utf-8") as conf_f:
+        conf_f.write("\n".join(conf_lines) + "\n")
+
     aria_cmd = [
         aria2_exe,
-        "--no-conf",
+        f"--conf-path={aria_conf_path}",
         "--enable-rpc=true",
         "--rpc-listen-all=false",
         f"--rpc-listen-port={rpc_port}",
-        f"--rpc-secret={rpc_secret}",
         f"--stop-with-process={os.getpid()}",
         "--file-allocation=none",
         "--continue=true",
@@ -2123,16 +2149,21 @@ def _try_turbo_aria2_download(
     ]
     if force_ipv4:
         aria_cmd.append("--disable-ipv6=true")
-    if proxy and proxy.active and proxy.aria2_proxy:
-        aria_cmd.append(f"--all-proxy={proxy.aria2_proxy}")
-    elif proxy:
+    if proxy and not (proxy.active and proxy.aria2_proxy):
         aria_cmd.append("--all-proxy=")
     if slow_mode and slow_mbs > 0:
         limit_bytes = max(64 * 1024, int(slow_mbs * 1024 * 1024))
         aria_cmd.append(f"--max-overall-download-limit={limit_bytes}")
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen(aria_cmd, creationflags=creationflags)
+    try:
+        proc = subprocess.Popen(aria_cmd, creationflags=creationflags)
+    except Exception:
+        try:
+            aria_conf_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     # Bypass system proxy strictly for localhost RPC calls!
     rpc_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -2156,6 +2187,11 @@ def _try_turbo_aria2_download(
             except Exception:
                 if pause_event.wait(0.02):
                     raise DownloadPaused("Paused by user")
+        if rpc_ready:
+            try:
+                aria_conf_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         if not rpc_ready:
             _cleanup_part_files(part_paths)
             return None
@@ -2500,10 +2536,12 @@ def _try_turbo_aria2_download(
                             # Separate .srt/.ass sidecar files alongside final video
                             os.replace(temp_final, final_output)
                             for lang_code, spath in sub_tracks:
-                                ext = spath.suffix or ".srt"
-                                suffix = f".{lang_code}{ext}" if (lang_code and lang_code != "und") else ext
+                                ext = _sanitize_subtitle_ext(spath.suffix, ".srt")
+                                safe_lang = _sanitize_subtitle_lang_tag(lang_code)
+                                suffix = f".{safe_lang}{ext}" if (safe_lang and safe_lang.lower() != "und") else ext
                                 sidecar = final_output.with_name(final_output.stem + suffix)
-                                shutil.copy2(spath, sidecar)
+                                if sidecar.resolve().parent == final_output.resolve().parent:
+                                    shutil.copy2(spath, sidecar)
                     except SubtitleCancelled:
                         raise
                     except Exception:
@@ -2552,6 +2590,10 @@ def _try_turbo_aria2_download(
         _cleanup_part_files(part_paths)
         return None
     finally:
+        try:
+            aria_conf_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         if proc.poll() is None:
             try:
                 proc.terminate()
@@ -2722,9 +2764,16 @@ def download_subtitles_only(
                 raise RuntimeError("YouTube blocked this auto-translated subtitle (HTTP 429) — try again in a few seconds or pick the original language.")
 
             first_saved = ""
+            save_root = Path(save_dir).resolve()
             for lang_code, spath in tracks:
-                ext = spath.suffix or f".{out_fmt}"
-                dest = next_noncolliding_path(Path(save_dir) / f"{clean_stem}.{lang_code}{ext}")
+                ext = _sanitize_subtitle_ext(spath.suffix, f".{out_fmt}")
+                safe_lang = _sanitize_subtitle_lang_tag(lang_code) or "sub"
+                cand = Path(save_dir) / f"{clean_stem}.{safe_lang}{ext}"
+                if cand.resolve().parent != save_root:
+                    continue
+                dest = next_noncolliding_path(cand)
+                if dest.resolve().parent != save_root:
+                    continue
                 shutil.copy2(spath, dest)
                 if on_progress:
                     on_progress({"event": "file_done", "filepath": str(dest)})
@@ -3111,9 +3160,12 @@ def download_media(
                     )
                 elif sub_mode == "separate":
                     for lang_code, spath in tracks:
-                        ext = spath.suffix or ".srt"
-                        suffix = f".{lang_code}{ext}" if (lang_code and lang_code != "und") else ext
-                        shutil.copy2(spath, vid_path.with_name(vid_path.stem + suffix))
+                        ext = _sanitize_subtitle_ext(spath.suffix, ".srt")
+                        safe_lang = _sanitize_subtitle_lang_tag(lang_code)
+                        suffix = f".{safe_lang}{ext}" if (safe_lang and safe_lang.lower() != "und") else ext
+                        sidecar = vid_path.with_name(vid_path.stem + suffix)
+                        if sidecar.resolve().parent == vid_path.resolve().parent:
+                            shutil.copy2(spath, sidecar)
             except SubtitleCancelled:
                 if pause_event.is_set() and not cancel_event.is_set():
                     raise DownloadPaused("Paused by user")

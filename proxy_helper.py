@@ -287,43 +287,124 @@ def _build_urllib_opener(proxy: ResolvedProxy | None) -> urllib.request.OpenerDi
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def _same_cookie_site(url_a: str, url_b: str) -> bool:
+    """Return True if redirecting from url_a to url_b may safely carry Cookie/Authorization headers."""
+    try:
+        a = urllib.parse.urlparse(url_a)
+        b = urllib.parse.urlparse(url_b)
+        if a.scheme.lower() == "https" and b.scheme.lower() != "https":
+            return False
+        ha = (a.hostname or "").strip().lstrip(".").lower()
+        hb = (b.hostname or "").strip().lstrip(".").lower()
+        if not ha or not hb:
+            return False
+        if ha == hb:
+            return True
+        parts_a = ha.split(".")
+        parts_b = hb.split(".")
+        if len(parts_a) >= 2 and len(parts_b) >= 2 and not all(p.isdigit() for p in parts_a):
+            return parts_a[-2:] == parts_b[-2:]
+        return False
+    except Exception:
+        return False
+
+
+def _strip_sensitive_headers(headers: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in headers.items() if k.lower() not in ("cookie", "authorization")}
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
 def http_get_bytes(
     url: str,
     proxy: ResolvedProxy | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = 12.0,
 ) -> tuple[int, bytes]:
-    """Proxy-safe HTTP GET supporting SOCKS5, authenticated HTTP proxies, and Direct mode without leaks."""
+    """Proxy-safe HTTP GET supporting SOCKS5, authenticated HTTP proxies, Direct mode, and redirect-safe Cookie stripping."""
     req_headers = dict(headers or {})
     req_headers.setdefault("User-Agent", "Mozilla/5.0")
+    has_sensitive = any(k.lower() in ("cookie", "authorization") for k in req_headers)
     try:
         from curl_cffi import requests as c_req
     except ImportError:
         c_req = None  # type: ignore[assignment]
 
     if c_req is not None:
-        resp = c_req.get(
-            url,
-            headers=req_headers,
-            proxies=_curl_proxies_for(proxy),
-            timeout=timeout,
-            allow_redirects=True,
-        )
-        try:
-            return int(resp.status_code), bytes(resp.content)
-        finally:
+        if not has_sensitive:
+            resp = c_req.get(
+                url,
+                headers=req_headers,
+                proxies=_curl_proxies_for(proxy),
+                timeout=timeout,
+                allow_redirects=True,
+            )
             try:
-                resp.close()
-            except Exception:
-                pass
+                return int(resp.status_code), bytes(resp.content)
+            finally:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+
+        cur_url = url
+        cur_headers = dict(req_headers)
+        for _ in range(6):
+            resp = c_req.get(
+                cur_url,
+                headers=cur_headers,
+                proxies=_curl_proxies_for(proxy),
+                timeout=timeout,
+                allow_redirects=False,
+            )
+            try:
+                st = int(resp.status_code)
+                loc = resp.headers.get("Location") or resp.headers.get("location") or ""
+                if st in (301, 302, 303, 307, 308) and loc:
+                    next_url = urllib.parse.urljoin(cur_url, loc)
+                    if not _same_cookie_site(cur_url, next_url):
+                        cur_headers = _strip_sensitive_headers(cur_headers)
+                    cur_url = next_url
+                    continue
+                return st, bytes(resp.content)
+            finally:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+        return 310, b""
 
     opener = _build_urllib_opener(proxy)
-    req = urllib.request.Request(url, headers=req_headers)
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            return int(getattr(resp, "status", 200) or 200), resp.read()
-    except urllib.error.HTTPError as he:
-        return int(he.code), he.read() if he.fp else b""
+    if not has_sensitive:
+        req = urllib.request.Request(url, headers=req_headers)
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                return int(getattr(resp, "status", 200) or 200), resp.read()
+        except urllib.error.HTTPError as he:
+            return int(he.code), he.read() if he.fp else b""
+
+    opener.add_handler(_NoRedirectHandler())
+    cur_url = url
+    cur_headers = dict(req_headers)
+    for _ in range(6):
+        req = urllib.request.Request(cur_url, headers=cur_headers)
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                return int(getattr(resp, "status", 200) or 200), resp.read()
+        except urllib.error.HTTPError as he:
+            st = int(he.code)
+            loc = he.headers.get("Location") if he.headers else ""
+            if st in (301, 302, 303, 307, 308) and loc:
+                next_url = urllib.parse.urljoin(cur_url, loc)
+                if not _same_cookie_site(cur_url, next_url):
+                    cur_headers = _strip_sensitive_headers(cur_headers)
+                cur_url = next_url
+                continue
+            return st, he.read() if he.fp else b""
+    return 310, b""
 
 
 def http_download_to_file(

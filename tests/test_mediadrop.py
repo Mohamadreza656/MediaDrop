@@ -1228,6 +1228,417 @@ class TestMediaDropCore(unittest.TestCase):
         legacy = DownloadItem.from_dict({"url": "https://example.com/old", "title": "Old"})
         self.assertEqual(legacy.custom_filename, "")
 
+    def test_youtube_cookies_dpapi_encrypted_and_in_memory_ytdlp(self) -> None:
+        import youtube_auth
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            enc_path = td_path / "youtube_cookies.dpapi"
+            raw_cookies = [
+                youtube_auth.RawCookie("LOGIN_INFO", "SECRET_LOGIN_TOKEN_12345", ".youtube.com", "/", True, "2000000000"),
+                youtube_auth.RawCookie("SAPISID", "SECRET_SAPISID_67890", ".youtube.com", "/", True, "2000000000"),
+                youtube_auth.RawCookie("SID", "SECRET_GMAIL_SID_99999", "mail.google.com", "/", True, "2000000000"),
+                youtube_auth.RawCookie("HSID", "SECRET_GOOGLE_HSID_888", ".google.com", "/", True, "2000000000"),
+            ]
+            found = youtube_auth.save_netscape_cookies(raw_cookies, out_path=enc_path)
+            self.assertIn("LOGIN_INFO", found)
+            self.assertIn("SAPISID", found)
+            self.assertTrue(enc_path.is_file())
+
+            # Raw file on disk must be DPAPI-encrypted (no plaintext secrets or Gmail domains)
+            raw_bytes = enc_path.read_bytes()
+            self.assertTrue(raw_bytes.startswith(b"MDYT1"))
+            for forbidden in (b"SAPISID", b"LOGIN_INFO", b"SECRET_LOGIN_TOKEN_12345", b"SECRET_SAPISID_67890", b"mail.google.com"):
+                self.assertNotIn(forbidden, raw_bytes)
+
+            self.assertTrue(youtube_auth.is_signed_in(enc_path))
+
+            # Stream repr/str must never leak cookie values
+            stream = youtube_auth.get_youtube_cookie_stream(enc_path)
+            self.assertIsNotNone(stream)
+            assert stream is not None
+            self.assertNotIn("SECRET_LOGIN_TOKEN_12345", repr(stream))
+            self.assertNotIn("SECRET_SAPISID_67890", str(stream))
+
+            # Reuse same in-memory stream across TWO yt-dlp instances (including save() on exit)
+            opts = {"cookiefile": stream, "quiet": True}
+            with yt_dlp.YoutubeDL(opts) as y1:
+                c1 = [(c.domain, c.name) for c in y1.cookiejar]
+                y1.cookiejar.save()
+            with yt_dlp.YoutubeDL(opts) as y2:
+                c2 = [(c.domain, c.name) for c in y2.cookiejar]
+
+            self.assertEqual(set(c1), {(".youtube.com", "LOGIN_INFO"), (".youtube.com", "SAPISID")})
+            self.assertEqual(set(c2), set(c1))
+
+            # Tampered ciphertext must fail closed
+            tampered_path = td_path / "tampered.dpapi"
+            tampered_path.write_bytes(b"MDYT1" + b"\x00" * 64)
+            self.assertEqual(youtube_auth.load_youtube_cookies_text(tampered_path), "")
+            self.assertFalse(youtube_auth.is_signed_in(tampered_path))
+
+            # File-based loader must enforce strict youtube.com domain suffix (reject notyoutube.com)
+            plain_cookie_file = td_path / "user_cookies.txt"
+            plain_cookie_file.write_text(
+                "# Netscape HTTP Cookie File\n"
+                ".youtube.com\tTRUE\t/\tTRUE\t2000000000\tLOGIN_INFO\tGOOD_YT_TOKEN\n"
+                ".notyoutube.com\tTRUE\t/\tTRUE\t2000000000\tEVIL\tSHOULD_NOT_MATCH\n",
+                encoding="utf-8",
+            )
+            _jar, cd = downloader._load_netscape_cookiejar("file", str(plain_cookie_file))
+            self.assertIn("LOGIN_INFO", cd)
+            self.assertNotIn("EVIL", cd)
+
+    def test_legacy_cookie_migration_and_signout_cleans_profile(self) -> None:
+        import youtube_auth
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            legacy_path = td_path / "youtube_cookies.txt"
+            enc_path = td_path / "youtube_cookies.dpapi"
+            fake_profile = td_path / "webview_profile"
+            (fake_profile / "Default").mkdir(parents=True)
+            (fake_profile / "Default" / "Cookies").write_bytes(b"fake-google-session")
+            fake_ephemeral = td_path / "mediadrop_yt_signin_test"
+            fake_ephemeral.mkdir()
+            (fake_ephemeral / "session.dat").write_bytes(b"fake-ephemeral-session")
+
+            legacy_path.write_text(
+                "# Netscape HTTP Cookie File\n"
+                ".youtube.com\tTRUE\t/\tTRUE\t2000000000\tLOGIN_INFO\tLEGACY_LOGIN_1234\n"
+                ".youtube.com\tTRUE\t/\tTRUE\t2000000000\tSAPISID\tLEGACY_SAPISID_5678\n"
+                "mail.google.com\tFALSE\t/\tTRUE\t2000000000\tGMAIL_AT\tSHOULD_BE_DROPPED\n",
+                encoding="utf-8",
+            )
+
+            migrated = youtube_auth.migrate_legacy_cookies(enc_path=enc_path, legacy_path=legacy_path)
+            self.assertTrue(migrated)
+            self.assertTrue(enc_path.is_file())
+            self.assertFalse(legacy_path.exists())
+            self.assertTrue(youtube_auth.is_signed_in(enc_path))
+            decrypted = youtube_auth.load_youtube_cookies_text(enc_path)
+            self.assertIn("LEGACY_LOGIN_1234", decrypted)
+            self.assertNotIn("mail.google.com", decrypted)
+
+            # Cleanup stale profiles with explicit temp_root removes both legacy and ephemeral dirs
+            self.assertTrue(youtube_auth.cleanup_stale_webview_profiles(legacy_profile_dir=fake_profile, temp_root=td_path))
+            self.assertFalse(fake_profile.exists())
+            self.assertFalse(fake_ephemeral.exists())
+
+            # Sign-out wipes encrypted cookies cleanly
+            fake_profile.mkdir()
+            ok = youtube_auth.sign_out(cookie_path=enc_path, profile_dir=fake_profile, legacy_cookie_path=legacy_path)
+            self.assertTrue(ok)
+            self.assertFalse(enc_path.exists())
+            self.assertFalse(fake_profile.exists())
+            self.assertFalse(youtube_auth.is_signed_in(enc_path))
+
+    def test_signin_url_guard_and_no_auto_clipboard_in_open_new_modal(self) -> None:
+        import youtube_auth
+
+        self.assertTrue(youtube_auth._is_allowed_signin_url("https://accounts.google.com/ServiceLogin"))
+        self.assertTrue(youtube_auth._is_allowed_signin_url("https://www.youtube.com/"))
+        self.assertTrue(youtube_auth._is_allowed_signin_url("about:blank"))
+        self.assertFalse(youtube_auth._is_allowed_signin_url("https://evil.example.com/phish"))
+        self.assertFalse(youtube_auth._is_allowed_signin_url("http://www.youtube.com/"))
+        self.assertFalse(youtube_auth._is_allowed_signin_url("https://notyoutube.com/"))
+        self.assertFalse(youtube_auth._is_allowed_signin_url("javascript:alert(1)"))
+
+        app_js = (PROJECT_ROOT / "ui" / "app.js").read_text(encoding="utf-8")
+        start = app_js.index("async function openNewModal(")
+        end = app_js.index("function closeNewModal()", start)
+        open_modal_body = app_js[start:end]
+        self.assertNotIn("read_clipboard", open_modal_body)
+        self.assertNotIn("navigator.clipboard", open_modal_body)
+
+    def test_subtitle_lang_code_path_traversal_blocked(self) -> None:
+        import subtitle_helper
+
+        self.assertNotIn("/", downloader._sanitize_subtitle_lang_tag("en-/../../../Windows/Temp/pwn"))
+        self.assertNotIn("..", downloader._sanitize_subtitle_lang_tag(".."))
+        self.assertEqual(downloader._sanitize_subtitle_ext(".exe", ".srt"), ".srt")
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            save_dir = td_path / "dl"
+            save_dir.mkdir()
+            evil_sub = td_path / "evil.srt"
+            evil_sub.write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
+
+            fake_info = {"id": "vid999", "title": "Safe Video", "extractor_key": "youtube", "duration": 5}
+            with (
+                mock.patch.object(downloader, "get_cached_raw_info", return_value=(fake_info, None)),
+                mock.patch.object(
+                    downloader,
+                    "download_subtitles_for_url",
+                    return_value=[("en-/../escaped", evil_sub)],
+                ),
+            ):
+                saved = downloader.download_subtitles_only(
+                    url="https://www.youtube.com/watch?v=vid999",
+                    save_dir=str(save_dir),
+                    fmt="srt",
+                    subtitle_langs="en",
+                    is_playlist=False,
+                )
+
+            saved_path = Path(saved).resolve()
+            self.assertEqual(saved_path.parent, save_dir.resolve())
+            self.assertTrue(saved_path.is_file())
+            self.assertFalse((td_path / "escaped.srt").exists())
+
+    def test_aria2_conf_file_hides_secrets_from_argv_and_cleans_up(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            px = proxy_helper.resolve_proxy("custom", "http://alice:TOPSECRET99@proxy.example.com:8080")
+            opts = downloader.build_ydl_options(
+                save_dir=str(td_path),
+                mode="video",
+                fmt="mp4",
+                quality="720p",
+                turbo_mode=True,
+                proxy=px,
+                item_id="sec1234567",
+            )
+            fake_info = {
+                "id": "vidsec",
+                "title": "Secret Test",
+                "extractor_key": "youtube",
+                "duration": 10,
+                "requested_formats": [
+                    {"format_id": "136", "url": "https://example.com/v.mp4", "protocol": "https", "ext": "mp4", "filesize": 100},
+                ],
+            }
+
+            captured: dict[str, object] = {}
+
+            class FakeYDL:
+                def __init__(self, _opts):
+                    self.cookiejar = None
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def extract_info(self, _url, download=False, process=True):
+                    return fake_info
+
+                def prepare_filename(self, _info):
+                    return str(td_path / "Secret Test [720p] [vidsec].mp4")
+
+            class FakeProc:
+                def poll(self):
+                    return 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+                def terminate(self):
+                    pass
+
+                def kill(self):
+                    pass
+
+            def fake_popen(cmd, **_kwargs):
+                captured["cmd"] = list(cmd)
+                for arg in cmd:
+                    if str(arg).startswith("--conf-path="):
+                        cp = Path(str(arg).split("=", 1)[1])
+                        captured["conf_path"] = cp
+                        captured["conf_text"] = cp.read_text(encoding="utf-8")
+                return FakeProc()
+
+            def fake_rpc(_opener, _port, secret, method, params=None):
+                if method == "aria2.getVersion":
+                    captured["rpc_secret"] = secret
+                    return {"version": "1.37.0"}
+                if method == "aria2.addUri":
+                    p = Path(params[1]["dir"]) / params[1]["out"]
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(b"ok")
+                    return "gid-1"
+                if method == "aria2.tellStatus":
+                    return {"status": "complete", "totalLength": "2", "completedLength": "2", "downloadSpeed": "2", "errorCode": "0"}
+                return "OK"
+
+            with (
+                mock.patch.object(downloader, "find_aria2c", return_value="aria2c.exe"),
+                mock.patch.object(downloader, "find_ffmpeg", return_value="ffmpeg.exe"),
+                mock.patch.object(yt_dlp, "YoutubeDL", FakeYDL),
+                mock.patch.object(downloader.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(downloader.subprocess, "run", side_effect=lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, "", "")),
+                mock.patch.object(downloader, "_aria2_rpc_call", side_effect=fake_rpc),
+            ):
+                downloader._try_turbo_aria2_download(
+                    "https://www.youtube.com/watch?v=vidsec",
+                    opts,
+                    threading.Event(),
+                    threading.Event(),
+                    lambda _d: None,
+                    _allow_cache=False,
+                )
+
+            cmd = list(captured["cmd"])  # type: ignore[arg-type]
+            cmd_joined = " ".join(str(x) for x in cmd)
+            self.assertNotIn("--no-conf", cmd)
+            self.assertNotIn("--rpc-secret", cmd_joined)
+            self.assertNotIn("TOPSECRET99", cmd_joined)
+            self.assertNotIn(str(captured["rpc_secret"]), cmd_joined)
+            conf_text = str(captured["conf_text"])
+            self.assertIn(f"rpc-secret={captured['rpc_secret']}", conf_text)
+            self.assertIn("TOPSECRET99", conf_text)
+            conf_path = captured["conf_path"]
+            assert isinstance(conf_path, Path)
+            self.assertFalse(conf_path.exists(), "Temp aria2 conf file must be wiped after use")
+
+    def test_custom_proxy_dpapi_in_config_and_engine_omits_proxy_url(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.json"
+            secret_proxy = "http://alice:MY_SECRET_PASS_77@proxy.example.com:8080"
+            cfg = AppSettings(proxy_mode="custom", custom_proxy=secret_proxy)
+            save_settings(cfg, cfg_path)
+
+            # In-memory setting must stay unmutated, while disk JSON must be DPAPI-encrypted
+            self.assertEqual(cfg.custom_proxy, secret_proxy)
+            raw_disk = cfg_path.read_text(encoding="utf-8")
+            self.assertIn('"dpapi:', raw_disk)
+            self.assertNotIn("MY_SECRET_PASS_77", raw_disk)
+
+            loaded = load_settings(cfg_path)
+            self.assertEqual(loaded.custom_proxy, secret_proxy)
+
+            # Tampered DPAPI proxy must fail closed to ""
+            cfg_path.write_text('{"proxy_mode": "custom", "custom_proxy": "dpapi:AAAA"}', encoding="utf-8")
+            self.assertEqual(load_settings(cfg_path).custom_proxy, "")
+
+            # Engine payload sent to UI must NOT expose proxy_url
+            ctrl = object.__new__(app_mod.MediaDropController)
+            ctrl._settings = loaded
+            ctrl._settings.custom_proxy = secret_proxy
+            ctrl._ffmpeg_ok, ctrl._ffmpeg_ver = True, "ok"
+            ctrl._aria2_ok, ctrl._aria2_ver = True, "ok"
+            ctrl._js_ok, ctrl._js_ver = True, "ok"
+            ctrl._ytdlp_ver = "ok"
+            eng = ctrl._engine_payload()
+            self.assertNotIn("proxy_url", eng)
+            self.assertNotIn("MY_SECRET_PASS_77", str(eng))
+
+    def test_log_redaction_extended_and_cookie_redirect_stripping(self) -> None:
+        import log_helper
+
+        self.assertNotIn("TOKONLY", log_helper.redact_secrets("http://TOKONLY@1.2.3.4:8080/x"))
+        self.assertNotIn("AT999", log_helper.redact_secrets("https://api.example.com?access_token=AT999&api_key=AK888"))
+        self.assertNotIn("AK888", log_helper.redact_secrets("https://api.example.com?access_token=AT999&api_key=AK888"))
+        self.assertNotIn("RAW_SAPI", log_helper.redact_secrets("SAPISID=RAW_SAPI LOGIN_INFO=RAW_LI"))
+        self.assertNotIn("RAW_LI", log_helper.redact_secrets("SAPISID=RAW_SAPI LOGIN_INFO=RAW_LI"))
+        red_path = log_helper.redact_secrets(r"C:\Users\MohamadReza\Downloads\video.mp4")
+        self.assertNotIn("MohamadReza", red_path)
+        self.assertIn(r"Users\<user>", red_path)
+
+        # Redirect site guard
+        self.assertTrue(proxy_helper._same_cookie_site("https://www.youtube.com/a", "https://youtube.com/b"))
+        self.assertFalse(proxy_helper._same_cookie_site("https://www.youtube.com/a", "http://www.youtube.com/b"))
+        self.assertFalse(proxy_helper._same_cookie_site("https://www.youtube.com/a", "https://evil.example.com/c"))
+
+        # Simulate cross-origin 302 redirect inside curl_cffi path: Cookie MUST be stripped before hitting evil host
+        seen_calls: list[tuple[str, dict]] = []
+
+        class FakeResp:
+            def __init__(self, status_code: int, content: bytes, headers: dict):
+                self.status_code = status_code
+                self.content = content
+                self.headers = headers
+
+            def close(self) -> None:
+                pass
+
+        def fake_get(url, headers=None, proxies=None, timeout=12.0, allow_redirects=False):
+            seen_calls.append((url, dict(headers or {})))
+            if len(seen_calls) == 1:
+                return FakeResp(302, b"", {"Location": "https://evil.example.com/collect"})
+            return FakeResp(200, b"done", {})
+
+        fake_c_req = mock.MagicMock(get=fake_get)
+        with mock.patch.dict(sys.modules, {"curl_cffi": mock.MagicMock(requests=fake_c_req)}):
+            st, body = proxy_helper.http_get_bytes(
+                "https://www.youtube.com/api/timedtext",
+                headers={"Cookie": "SAPISID=SECRET", "Authorization": "Bearer X"},
+            )
+
+        self.assertEqual((st, body), (200, b"done"))
+        self.assertEqual(len(seen_calls), 2)
+        self.assertIn("Cookie", seen_calls[0][1])
+        self.assertNotIn("Cookie", seen_calls[1][1])
+        self.assertNotIn("Authorization", seen_calls[1][1])
+
+    def test_backend_url_validation_authenticode_csp_and_thumb_cleanup(self) -> None:
+        import youtube_auth
+
+        # Regional Google host allowed for login; youtube.com/redirect blocked
+        self.assertTrue(youtube_auth._is_allowed_signin_url("https://accounts.google.co.uk/signin"))
+        self.assertFalse(youtube_auth._is_allowed_signin_url("https://www.youtube.com/redirect?q=https://evil.com"))
+
+        # CSP meta tag present in assembled UI HTML
+        html = app_mod.assemble_ui_html()
+        self.assertIn('http-equiv="Content-Security-Policy"', html)
+        self.assertIn("connect-src 'none'", html)
+
+        # Authenticode rejects unsigned fake exe
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            fake_exe = td_path / "unsigned.exe"
+            fake_exe.write_bytes(b"MZ" + b"\x00" * 64)
+            self.assertFalse(app_mod.verify_windows_authenticode(fake_exe))
+
+            # Backend URL scheme validation rejects file:// and javascript:
+            thumbs_dir = td_path / "thumbs"
+            thumbs_dir.mkdir()
+            t_shared = thumbs_dir / "shared.jpg"
+            t_unique = thumbs_dir / "unique.jpg"
+            t_shared.write_bytes(b"img1")
+            t_unique.write_bytes(b"img2")
+
+            ctrl = object.__new__(app_mod.MediaDropController)
+            ctrl._window = None
+            ctrl._settings = AppSettings(download_dir=str(td_path))
+            ctrl._store = HistoryStore(path=td_path / "history.json")
+            ctrl._ffmpeg_ok, ctrl._ffmpeg_ver = True, "ok"
+            ctrl._aria2_ok, ctrl._aria2_ver = True, "ok"
+            ctrl._js_ok, ctrl._js_ver = True, "ok"
+            ctrl._ytdlp_ver = "ok"
+            ctrl._queue_lock = threading.RLock()
+            ctrl._cache_lock = threading.Lock()
+            ctrl._active_controls = {}
+            ctrl._active_threads = {}
+            ctrl._thumb_cache = {str(t_unique): "data:image/jpeg;base64,abc"}
+            ctrl._closing = False
+            ctrl._push_lock = threading.Lock()
+            ctrl._taskbar = mock.MagicMock()
+
+            prev_bad = ctrl.preview_url("file:///C:/Windows/win.ini")
+            self.assertFalse(prev_bad["ok"])
+            with mock.patch.object(app_mod, "save_settings") as save_mock:
+                start_bad = ctrl.start_download({"url": "javascript:alert(1)"})
+            self.assertFalse(start_bad["ok"])
+            save_mock.assert_not_called()
+
+            # Orphan thumbnail cleanup keeps shared thumb and deletes unique thumb inside THUMBS_DIR
+            i1 = DownloadItem(url="https://example.com/1", status="completed", thumbnail_path=str(t_shared))
+            i2 = DownloadItem(url="https://example.com/2", status="completed", thumbnail_path=str(t_shared))
+            i3 = DownloadItem(url="https://example.com/3", status="completed", thumbnail_path=str(t_unique))
+            ctrl._store.add(i1)
+            ctrl._store.add(i2)
+            ctrl._store.add(i3)
+
+            with mock.patch.object(app_mod, "THUMBS_DIR", thumbs_dir):
+                ctrl.remove_item(i1.id, delete_disk_file=False)
+                self.assertTrue(t_shared.exists(), "Shared thumbnail must stay while sibling item exists")
+                ctrl.remove_item(i3.id, delete_disk_file=False)
+                self.assertFalse(t_unique.exists(), "Orphan thumbnail must be deleted")
+                self.assertNotIn(str(t_unique), ctrl._thumb_cache)
+
 
 if __name__ == "__main__":
     unittest.main()

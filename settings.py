@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
 import sys
 import threading
 import time
+import urllib.parse
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -45,6 +47,7 @@ CONFIG_PATH = APP_DIR / "config.json"
 CACHE_DIR = APP_DIR / ".cache"
 THUMBS_DIR = CACHE_DIR / "thumbs"
 YOUTUBE_COOKIES_PATH = CACHE_DIR / "youtube_cookies.txt"
+YOUTUBE_COOKIES_ENC_PATH = CACHE_DIR / "youtube_cookies.dpapi"
 WEBVIEW_PROFILE_DIR = CACHE_DIR / "webview_profile"
 LOGS_DIR = APP_DIR / "logs"
 LOG_PATH = LOGS_DIR / "mediadrop.log"
@@ -118,6 +121,51 @@ class AppSettings:
             self.max_concurrent = 2
 
 
+_PROXY_DPAPI_PREFIX = "dpapi:"
+_PROXY_DPAPI_ENTROPY = b"MediaDrop.CustomProxy.v1"
+
+
+def _proxy_has_credentials(raw: str) -> bool:
+    s = (raw or "").strip()
+    if "@" not in s:
+        return False
+    probe = s if "://" in s else f"http://{s}"
+    try:
+        u = urllib.parse.urlparse(probe)
+        return u.username is not None or u.password is not None
+    except Exception:
+        return True
+
+
+def _encode_custom_proxy_for_disk(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s or s.startswith(_PROXY_DPAPI_PREFIX) or not _proxy_has_credentials(s):
+        return s
+    if os.name != "nt":
+        return s
+    try:
+        from youtube_auth import dpapi_encrypt
+
+        enc = dpapi_encrypt(s.encode("utf-8"), entropy=_PROXY_DPAPI_ENTROPY)
+        return _PROXY_DPAPI_PREFIX + base64.b64encode(enc).decode("ascii")
+    except Exception:
+        return s
+
+
+def _decode_custom_proxy_from_disk(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return ""
+    if not raw.startswith(_PROXY_DPAPI_PREFIX):
+        return raw
+    try:
+        from youtube_auth import dpapi_decrypt
+
+        blob = base64.b64decode(raw[len(_PROXY_DPAPI_PREFIX) :].encode("ascii"))
+        return dpapi_decrypt(blob, entropy=_PROXY_DPAPI_ENTROPY).decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
 def load_settings(path: Path = CONFIG_PATH) -> AppSettings:
     if not path.exists():
         settings = AppSettings()
@@ -127,6 +175,8 @@ def load_settings(path: Path = CONFIG_PATH) -> AppSettings:
         raw: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
         valid_keys = {f for f in AppSettings.__dataclass_fields__}
         filtered = {k: v for k, v in raw.items() if k in valid_keys}
+        if "custom_proxy" in filtered:
+            filtered["custom_proxy"] = _decode_custom_proxy_from_disk(filtered["custom_proxy"])
         return AppSettings(**filtered)
     except Exception:
         try:
@@ -141,9 +191,11 @@ def load_settings(path: Path = CONFIG_PATH) -> AppSettings:
 def save_settings(settings: AppSettings, path: Path = CONFIG_PATH) -> None:
     with _SETTINGS_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
+        payload = asdict(settings)
+        payload["custom_proxy"] = _encode_custom_proxy_for_disk(str(payload.get("custom_proxy") or ""))
         tmp_path = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
-            tmp_path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
             for attempt in range(3):
                 try:
                     os.replace(tmp_path, path)
